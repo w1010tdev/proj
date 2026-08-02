@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>元旦班会 · 展示控制台</title>
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">元</span>
+    <span class="brand-name">元旦班会 · 展示控制台</span>
+  </div>
+  <div class="top-right">
+    <span class="conn" id="conn">连接中…</span>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="song">音乐</button>
+  <button class="tab" data-tab="slide">幻灯片</button>
+</nav>
+
+<main>
+  <!-- ================= 音乐 ================= -->
+  <section id="tab-song" class="tab-panel active">
+    <div class="card player">
+      <div class="player-info">
+        <div class="now-badge">当前曲目</div>
+        <div class="now-title" id="now-title">未选择</div>
+        <div class="now-artist" id="now-artist"></div>
+      </div>
+      <div class="player-ctrl">
+        <div class="seek">
+          <button id="btn-play" class="btn btn-red btn-lg">播放</button>
+          <span class="t" id="now-t">0:00</span>
+          <div class="slider" id="seek-slider">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+          <span class="t" id="total-t">0:00</span>
+        </div>
+        <label class="vol">
+          <span>音量</span>
+          <div class="slider slim" id="volume-slider">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>歌曲库</h2>
+        <button id="btn-add-song" class="btn btn-red btn-sm">＋ 添加歌曲</button>
+      </div>
+      <ul id="song-list" class="song-list"></ul>
+      <p id="song-empty" class="empty-hint hidden">还没有歌曲，点击"添加歌曲"上传。</p>
+    </div>
+
+  </section>
+
+  <!-- ================= 幻灯片 ================= -->
+  <section id="tab-slide" class="tab-panel">
+    <div class="layout">
+      <div class="card col-slides">
+        <div class="card-head">
+          <h2>幻灯片</h2>
+          <button id="btn-new-slide" class="btn btn-red btn-sm">＋ 新建</button>
+        </div>
+        <p class="hint list-hint">点行＝编辑（不动大屏）· 悬停行可「装填」</p>
+        <div id="template-picker" class="template-picker hidden"></div>
+        <ul id="slide-list" class="slide-list"></ul>
+        <p id="slide-empty" class="empty-hint hidden">还没有幻灯片，点击"新建"创建一张。</p>
+      </div>
+      <div class="card col-edit">
+        <div class="card-head">
+          <h2>编辑</h2>
+          <span id="editing-badge" class="badge hidden"></span>
+        </div>
+        <div id="editor" class="editor empty">
+          <p class="empty-hint">点击左侧幻灯片开始编辑（不会改变大屏）；编辑好后点「装填」。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ================= 添加歌曲弹窗 ================= -->
+<div class="modal-mask hidden" id="song-modal-mask">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>添加歌曲</h2>
+      <button class="modal-x" id="modal-close" title="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label class="field-label">音频文件 <span class="req">必填</span></label>
+        <label class="file-pick">
+          <input type="file" id="f-audio" accept=".mp3,.m4a,.aac,.ogg,.wav">
+          <span class="file-btn btn btn-ghost btn-sm">选择文件</span>
+          <span class="file-name" id="f-audio-name">未选择</span>
+        </label>
+      </div>
+      <div class="field">
+        <label class="field-label">封面图片 <span class="opt">可选</span></label>
+        <label class="file-pick">
+          <input type="file" id="f-cover" accept="image/*">
+          <span class="file-btn btn btn-ghost btn-sm">选择文件</span>
+          <span class="file-name" id="f-cover-name">未选择</span>
+        </label>
+      </div>
+      <div class="field">
+        <label class="field-label">标题</label>
+        <input class="input" id="f-title" placeholder="留空 = 使用文件名">
+      </div>
+      <div class="field">
+        <label class="field-label">歌手</label>
+        <input class="input" id="f-artist" placeholder="可选">
+      </div>
+      <div class="field">
+        <label class="field-label">歌词文件 <span class="opt">可选 · .lrc</span></label>
+        <label class="file-pick">
+          <input type="file" id="f-lyric-add" accept=".lrc">
+          <span class="file-btn btn btn-ghost btn-sm">选择文件</span>
+          <span class="file-name" id="f-lyric-add-name">未选择</span>
+        </label>
+      </div>
+      <p class="form-msg" id="song-form-msg"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="modal-cancel">取消</button>
+      <button class="btn btn-red" id="modal-save">保存并添加</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask hidden" id="ui-mask">
+  <div class="modal ui-dialog">
+    <div class="modal-head">
+      <h2 id="ui-title">提示</h2>
+      <button class="modal-x" id="ui-x">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="ui-body" id="ui-body"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="ui-cancel">取消</button>
+      <button class="btn btn-red" id="ui-ok">确定</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/static/js/admin.js"></script>
+</body>
+</html>

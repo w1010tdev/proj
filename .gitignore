@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行时数据（启动时自动重建：data/ 目录 + 默认版式 + 空库）
+data/*.json
+media/
+
+# 系统文件
+.DS_Store
+Thumbs.db

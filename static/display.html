@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>元旦班会 · 大屏</title>
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/display.css">
+</head>
+<body>
+<div id="app">
+  <section id="screen-song" class="screen hidden">
+    <header class="song-head">
+      <h1 id="song-title"></h1>
+      <p id="song-artist"></p>
+    </header>
+    <div class="song-body">
+      <div class="cover-wrap hidden" id="cover-wrap">
+        <img id="cover-img" src="" alt="">
+      </div>
+      <div class="lyric-stage" id="lyric-stage"></div>
+      <div class="lyric-scroll hidden" id="lyric-scroll"></div>
+    </div>
+    <footer class="song-foot">
+      <span class="t" id="t-now">0:00</span>
+      <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+      <span class="t" id="t-total">0:00</span>
+    </footer>
+  </section>
+
+  <section id="screen-slide" class="screen hidden"></section>
+
+  <section id="screen-idle" class="screen">
+    <div class="idle-inner">
+      <div class="idle-title">元旦快乐</div>
+      <div class="idle-sub">等待控制台选择画面</div>
+    </div>
+  </section>
+</div>
+
+<div id="unlock">
+  <div class="unlock-inner">
+    <div class="unlock-ring"></div>
+    <div class="unlock-text">轻触屏幕开始</div>
+    <div class="unlock-sub">解锁后即可播放音乐</div>
+  </div>
+</div>
+
+<script type="module" src="/static/js/display.js"></script>
+</body>
+</html>
