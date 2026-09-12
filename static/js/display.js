@@ -238,6 +238,16 @@ async function loadSong(s) {
     // 换歌：重置到第一句（预览态：loaded 时不出声，歌词停在开头等播放）
     lyricIdx = 0;
     renderLyricsUI();
+    // 切歌过渡：歌词窗口 + 歌名弹入（标题文本已在 onState 更新）
+    stage.classList.remove("stage-swap");
+    void stage.offsetWidth;
+    stage.classList.add("stage-swap");
+    songTitle.classList.remove("txt-pop");
+    void songTitle.offsetWidth;
+    songTitle.classList.add("txt-pop");
+    songArtist.classList.remove("txt-pop");
+    void songArtist.offsetWidth;
+    songArtist.classList.add("txt-pop");
   } else if ((s.position || 0) <= 0.5) {
     // 同一首歌重新上槽位（服务端 select 会把 position 归 0）：同样重置到第一句预览
     lyricIdx = 0;
@@ -261,10 +271,13 @@ async function loadSong(s) {
 function setCover(name) {
   if (name) {
     coverImg.src = `/media/covers/${name}`;
-    coverImg.onload = () => coverWrap.classList.remove("hidden");
-    coverImg.onerror = () => coverWrap.classList.add("hidden");
+    coverImg.classList.remove("loaded");
+    coverWrap.classList.remove("hidden"); // 占位：加载期间歌词位置不跳动，加载完成后淡入
+    coverImg.onload = () => coverImg.classList.add("loaded");
+    coverImg.onerror = () => coverImg.classList.remove("loaded"); // 加载失败保留灰块占位
   } else {
     coverWrap.classList.add("hidden");
+    coverImg.classList.remove("loaded");
     coverImg.removeAttribute("src");
   }
 }
@@ -381,7 +394,7 @@ function programsKey(s) {
 
 function buildSlide(s) {
   const screen = screens.slide;
-  screen.textContent = "";
+  const oldRoots = [...screen.children]; // 全部现存根（可能多个：连续重建时旧根可能尚未移除）
   const r = renderers[s.slide.templateId] || renderers.welcome;
   const built = r.build(s.slide.slots);
   slideRoot = built.root;
@@ -390,6 +403,14 @@ function buildSlide(s) {
   slideKey = programsKey(s);
   screen.append(slideRoot);
   applyHighlight(s.slide.highlight);
+  for (const o of oldRoots) {
+    o.classList.add("slide-out");
+    setTimeout(() => o.remove(), 300);
+  }
+  // 新根弹性进入
+  slideRoot.classList.remove("slide-in");
+  void slideRoot.offsetWidth;
+  slideRoot.classList.add("slide-in");
 }
 
 function patchSlide(s) {
@@ -402,7 +423,12 @@ function patchSlide(s) {
   }
   for (const [k, v] of Object.entries(s.slide.slots)) {
     const target = slideEls[k];
-    if (target) target.textContent = v ?? "";
+    if (target) {
+      target.textContent = v ?? "";
+      target.classList.remove("txt-pop");
+      void target.offsetWidth;
+      target.classList.add("txt-pop"); // 实时编辑上屏：文字弹入
+    }
   }
 }
 
@@ -419,6 +445,7 @@ function applyHighlight(idx) {
 
 // ---------- 状态应用 ----------
 function showScreen(name) {
+  // 屏幕切换不带动画（瞬时隐藏/显示）；屏内动画由内容自身负责（slide-in/stage-swap 等）
   for (const [k, v] of Object.entries(screens)) v.classList.toggle("hidden", k !== name);
 }
 

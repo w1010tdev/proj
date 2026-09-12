@@ -46,11 +46,16 @@ function uiDialog({ title = "提示", body = "", okText = "确定", danger = fal
     ok.textContent = okText;
     ok.classList.toggle("btn-danger", danger);
     $("ui-cancel").classList.toggle("hidden", !cancel);
-    $("ui-mask").classList.remove("hidden");
+    $("ui-mask").classList.remove("closing", "hidden");
   });
 }
 function closeUiDialog(v) {
-  $("ui-mask").classList.add("hidden");
+  const mask = $("ui-mask");
+  mask.classList.add("closing");
+  setTimeout(() => {
+    mask.classList.add("hidden");
+    mask.classList.remove("closing");
+  }, 260);
   if (uiResolve) { uiResolve(v); uiResolve = null; }
 }
 $("ui-ok").onclick = () => closeUiDialog(true);
@@ -133,8 +138,11 @@ function songRow(song) {
   playBtn.onclick = () => ws.send({ type: "song.select", id: song.id }); // 点歌只替换到播放槽位，不直接开播
   delBtn.onclick = async () => {
     if (!(await uiDialog({ title: "删除歌曲", body: `确定删除「${song.title}」吗？\n删除后不可恢复。`, okText: "删除", danger: true }))) return;
-    await fetch(`/api/songs/${song.id}`, { method: "DELETE" });
-    await refreshSongs();
+    li.classList.add("row-leave"); // 先滑出，再真删
+    setTimeout(async () => {
+      await fetch(`/api/songs/${song.id}`, { method: "DELETE" });
+      await refreshSongs();
+    }, 270);
   };
   act.append(playBtn);
   li.append(info, act, delBtn);
@@ -144,16 +152,19 @@ function songRow(song) {
 function renderSongList() {
   const ul = $("song-list");
   ul.textContent = "";
-  for (const s of songs) {
+  songs.forEach((s, i) => {
     const row = songRow(s);
+    row.style.setProperty("--i", Math.min(i, 10)); // 逐行弹入延迟（上限防长列表拖沓）
     if (st && st.song.id === s.id) row.classList.add("current");
     ul.append(row);
-  }
+  });
   $("song-empty").classList.toggle("hidden", songs.length > 0);
 }
 
 // ---------- 添加歌曲弹窗 ----------
 function openSongModal() {
+  const mask = $("song-modal-mask");
+  mask.classList.remove("closing", "hidden");
   $("song-form-msg").textContent = "";
   $("f-audio").value = "";
   $("f-cover").value = "";
@@ -167,7 +178,13 @@ function openSongModal() {
 }
 
 function closeSongModal() {
-  $("song-modal-mask").classList.add("hidden");
+  const mask = $("song-modal-mask");
+  if (mask.classList.contains("hidden")) return;
+  mask.classList.add("closing");
+  setTimeout(() => {
+    mask.classList.add("hidden");
+    mask.classList.remove("closing");
+  }, 260);
 }
 
 $("btn-add-song").onclick = openSongModal;
@@ -267,8 +284,9 @@ function closeTemplatePicker() {
 function renderSlideList() {
   const ul = $("slide-list");
   ul.textContent = "";
-  for (const s of slides) {
+  slides.forEach((s, i) => {
     const li = el("li", "slide-row");
+    li.style.setProperty("--i", Math.min(i, 10)); // 逐行弹入延迟
     li.dataset.id = s.id;
     li.classList.toggle("selected", s.id === selectedId); // 选中项淡金底 + 金描边
     const left = el("div", "slide-left");
@@ -292,17 +310,20 @@ function renderSlideList() {
     delBtn.onclick = async (e) => {
       e.stopPropagation();
       if (!(await uiDialog({ title: "删除幻灯片", body: `确定删除「${s.name}」吗？\n删除后不可恢复。`, okText: "删除", danger: true }))) return;
-      await fetch(`/api/slides/${s.id}`, { method: "DELETE" });
-      if (selectedId === s.id) {
-        selectedId = null;
-        showEditorEmpty();
-      }
-      await refreshSlides();
+      li.classList.add("row-leave"); // 先滑出，再真删
+      setTimeout(async () => {
+        await fetch(`/api/slides/${s.id}`, { method: "DELETE" });
+        if (selectedId === s.id) {
+          selectedId = null;
+          showEditorEmpty();
+        }
+        await refreshSlides();
+      }, 270);
     };
     li.append(left, right, delBtn);
     li.onclick = () => selectSlide(s.id);
     ul.append(li);
-  }
+  });
   lastOnAirId = (st && st.mode === "slide" && st.slide && st.slide.id) || null;
   $("slide-empty").classList.toggle("hidden", slides.length > 0);
 }
@@ -318,6 +339,9 @@ function showEditorEmpty() {
   box.classList.add("empty");
   box.textContent = "";
   box.append(el("p", "empty-hint", "点击左侧幻灯片开始编辑（不会改变大屏）；编辑好后点「装填」。"));
+  box.classList.remove("pop");
+  void box.offsetWidth;
+  box.classList.add("pop");
   editApplyBtn = null;
   editProgWrap = null;
   progRowsRef = null;
@@ -331,6 +355,9 @@ function openEditor(id) {
   const box = $("editor");
   box.classList.remove("empty");
   box.textContent = "";
+  box.classList.remove("pop");
+  void box.offsetWidth;
+  box.classList.add("pop"); // 打开编辑区：淡入上浮
   progRowsRef = null;
   const onAir = !!(st && st.mode === "slide" && st.slide && st.slide.id === id);
 
@@ -488,8 +515,20 @@ function onState(reason, s) {
   const btn = $("btn-play");
   btn.textContent = s.song.id ? (playing ? "暂停" : "播放") : "播放";
   btn.disabled = !s.song.id;
-  $("now-title").textContent = s.song.title || "未选择";
-  $("now-artist").textContent = s.song.artist || "";
+  const titleTxt = s.song.title || "未选择";
+  const artistTxt = s.song.artist || "";
+  if ($("now-title").textContent !== titleTxt) { // 仅歌名变化时弹入
+    $("now-title").textContent = titleTxt;
+    $("now-title").classList.remove("txt-pop");
+    void $("now-title").offsetWidth;
+    $("now-title").classList.add("txt-pop");
+  }
+  if ($("now-artist").textContent !== artistTxt) {
+    $("now-artist").textContent = artistTxt;
+    $("now-artist").classList.remove("txt-pop");
+    void $("now-artist").offsetWidth;
+    $("now-artist").classList.add("txt-pop");
+  }
   $("now-t").textContent = fmt(s.song.position);
   $("total-t").textContent = fmt(s.song.duration);
   const d = s.song.duration || 0;

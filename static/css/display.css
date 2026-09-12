@@ -1,4 +1,7 @@
 /* 大屏样式 */
+/* 弹性尺寸：全部基于基准单位 --u（定义见 base.css :root；16:9 时等于 1vw）。
+   注释里的 “@1920” 表示 1920×1080 下与原值等值（此时 --u = 19.2px），即该分辨率观感不变；
+   其它比例（21:9 / 4:3 …）与其它缩放倍数下，尺寸随“可用空间的较小边”等比缩放，不溢出、不挤压。*/
 body {
   background: linear-gradient(160deg, #FBF7F0 0%, #F6EFE2 55%, #F1E7D3 100%);
   overflow: hidden;
@@ -10,11 +13,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: screenIn .6s var(--ease);
 }
-@keyframes screenIn { from { opacity: 0; } to { opacity: 1; } }
 
-/* 漂浮光斑背景 */
+/* 漂浮光斑背景（纯装饰，超出部分由 body overflow:hidden 裁掉，故仍用 vw/vh） */
 .screen::before, .screen::after {
   content: "";
   position: absolute;
@@ -43,53 +44,66 @@ body {
 
 /* ---------- 歌曲屏 ---------- */
 #screen-song { flex-direction: column; }
-.song-head { text-align: center; margin-top: 6vh; z-index: 1; }
+.song-head { text-align: center; margin-top: calc(var(--u) * 3.375); z-index: 1; } /* 6vh @1920 */
 .song-head h1 {
   font-family: var(--serif);
-  font-size: clamp(30px, 4.2vw, 64px);
+  font-size: calc(var(--u) * 3.3333); /* 64px @1920 */
   color: var(--ink);
-  letter-spacing: 2px;
+  letter-spacing: calc(var(--u) * .1042); /* 2px */
 }
 .song-head p {
-  font-size: clamp(15px, 1.6vw, 24px);
+  font-size: calc(var(--u) * 1.25); /* 24px @1920 */
   color: var(--ink-2);
-  margin-top: 8px;
-  letter-spacing: 4px;
+  margin-top: calc(var(--u) * .4167); /* 8px */
+  letter-spacing: calc(var(--u) * .2083); /* 4px */
 }
 .song-body {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4vw;
+  gap: calc(var(--u) * 4); /* 4vw @1920 */
   width: 100%;
   min-height: 0;
   z-index: 1;
 }
 .cover-wrap {
   flex: 0 0 auto;
-  width: min(34vh, 26vw);
-  animation: fadeUp .8s var(--ease);
+  width: calc(var(--u) * 19.125); /* min(34vh,26vw) @1920 */
+  /* 封面加载前始终占位（灰块），防止歌词窗口横向跳动 */
+  background: rgba(58, 51, 44, .07);
+  border-radius: calc(var(--u) * .7292); /* 14px */
 }
 .cover-wrap img {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: 14px;
+  border-radius: calc(var(--u) * .7292);
   border: 2px solid var(--gold);
   box-shadow: 0 18px 48px rgba(74, 60, 40, .22);
+  opacity: 0; /* 切歌时新封面淡入（onload 后加 .loaded） */
+  transition: opacity .5s var(--ease);
+}
+.cover-wrap img.loaded { opacity: 1; }
+/* 切歌：歌词窗口重绘时弹入 */
+.lyric-stage.stage-swap {
+  animation: stageSwap .5s var(--spring);
+}
+@keyframes stageSwap {
+  from { opacity: 0; transform: translateY(calc(var(--u) * .9375)); } /* 18px */
+  to { opacity: 1; transform: none; }
 }
 .lyric-stage {
   flex: 1;
   min-width: 0;
   min-height: 0; /* 允许 flex 压缩，小窗口下不撑出容器（越界到进度条） */
   max-height: 100%;
-  max-width: min(62vw, 960px);
+  max-width: calc(var(--u) * 50); /* min(62vw,960px) @1920 */
   display: grid;
   /* cur 槽位（minmax 自动扩容），上下各 3 槽（min 32px；外层槽内容可被遮挡，接受） */
-  grid-template-rows: repeat(3, minmax(32px, 1fr)) minmax(min(134px, 14vh), auto) repeat(3, minmax(32px, 1fr));
+  grid-template-rows: repeat(3, minmax(calc(var(--u) * 1.6667), 1fr)) minmax(calc(var(--u) * 6.9792), auto) repeat(3, minmax(calc(var(--u) * 1.6667), 1fr));
   align-items: stretch;
-  gap: min(3.6vh, 26px); /* 行间距：未激活行之间保持更大间隔 */
+  gap: calc(var(--u) * 1.3542); /* 行间距 @1920 = min(3.6vh,26px)：未激活行之间保持更大间隔 */
   mask-image: linear-gradient(to bottom,
     transparent 0%, rgba(0, 0, 0, .5) 6%, #000 12%, #000 88%, rgba(0, 0, 0, .5) 94%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom,
@@ -99,14 +113,14 @@ body {
   font-family: var(--serif);
   color: var(--ink-2);
   text-align: center;
-  padding: 0 6vw;
+  padding: 0 calc(var(--u) * 6); /* 6vw */
   transition: all .3s var(--ease);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: .2em; /* 未激活行内英译间隔收紧（cur 行 .18em 显式覆盖，不动） */
-  /* 不设 min-height:0 —— grid 行的 minmax(32px, 1fr) 最低高度才能生效 */
+  /* 不设 min-height:0 —— grid 行的 minmax(1.6667u, 1fr) 最低高度才能生效 */
 }
 .lyric-line.ghost {
   visibility: hidden; /* 保留占位，当前行永远居中不漂移 */
@@ -120,13 +134,13 @@ body {
   -webkit-text-stroke-width: 0; /* 描边是继承属性，翻译行必须归零，否则被 cur 行的红描边污染 */
 }
 .lyric-line.cur .lyric-trans {
-  font-size: clamp(17px, 2.4vw, 34px); /* 激活翻译：仍大于未激活英文(2.2vw)，维持层级 */
+  font-size: calc(var(--u) * 1.7708); /* 34px @1920：仍大于未激活英文，维持层级 */
   color: var(--gold-deep);
   opacity: .95;
 }
-.lyric-line.slot1 .lyric-trans { font-size: clamp(13px, 1.6vw, 23px); }
-.lyric-line.slot2 .lyric-trans { font-size: clamp(12px, 1.25vw, 18px); }
-.lyric-line.slot3 .lyric-trans { font-size: clamp(11px, 1.05vw, 15px); }
+.lyric-line.slot1 .lyric-trans { font-size: calc(var(--u) * 1.1979); } /* 23px */
+.lyric-line.slot2 .lyric-trans { font-size: calc(var(--u) * .9375); } /* 18px */
+.lyric-line.slot3 .lyric-trans { font-size: calc(var(--u) * .7813); } /* 15px */
 /* 切句过渡：旧行缩小变色 → 整体上移 → 新行放大，两两错开 0.1s */
 .lyric-stage.lyric-shift {
   animation: lyricShiftUp .35s var(--ease);
@@ -137,39 +151,39 @@ body {
 }
 .lyric-line.cur {
   color: var(--red);
-  font-size: clamp(26px, 3.4vw, 52px);
+  font-size: calc(var(--u) * 2.7083); /* 52px @1920 */
   -webkit-text-stroke: 1.2px var(--red); /* 描边替代字重：可插值渐入，且不触发字形跳变 */
   gap: .18em; /* 激活歌词与激活翻译挨近 */
-  margin-block: min(2.2vh, 15px); /* 激活行整体与上下未激活行拉开距离（auto 行高随 margin 增长） */
+  margin-block: calc(var(--u) * .7813); /* 15px：激活行整体与上下未激活行拉开距离 */
   transform: scale(1.06);
 }
-.lyric-line.slot1 { font-size: clamp(18px, 2.2vw, 30px); opacity: .75; }
-.lyric-line.slot2 { font-size: clamp(15px, 1.7vw, 24px); opacity: .45; }
-.lyric-line.slot3 { font-size: clamp(13px, 1.4vw, 19px); opacity: .28; }
+.lyric-line.slot1 { font-size: calc(var(--u) * 1.5625); opacity: .75; } /* 30px */
+.lyric-line.slot2 { font-size: calc(var(--u) * 1.25); opacity: .45; } /* 24px */
+.lyric-line.slot3 { font-size: calc(var(--u) * .9896); opacity: .28; } /* 19px */
 .lyric-scroll {
   flex: 1;
   min-width: 0;
-  max-width: min(58vw, 900px);
+  max-width: calc(var(--u) * 46.875); /* min(58vw,900px) @1920 */
   overflow-y: auto;
   text-align: center;
   font-family: var(--serif);
-  font-size: clamp(18px, 2.4vw, 34px);
+  font-size: calc(var(--u) * 1.7708); /* 34px */
   line-height: 2.1;
   color: var(--ink);
-  padding: 6vh 0;
+  padding: calc(var(--u) * 3.375) 0; /* 6vh */
   scrollbar-width: none;
 }
 .song-foot {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 0 6vw 5vh;
+  gap: calc(var(--u) * .9375); /* 18px */
+  padding: 0 calc(var(--u) * 6) calc(var(--u) * 2.8125); /* 0 6vw 5vh */
   z-index: 1;
 }
 .bar {
   flex: 1;
-  height: 4px;
+  height: calc(var(--u) * .2083); /* 4px */
   background: rgba(58, 51, 44, .12);
   border-radius: 99px;
   overflow: hidden;
@@ -181,9 +195,10 @@ body {
   border-radius: 99px;
   transform: scaleX(0);
   transform-origin: left;
+  transition: transform .5s linear; /* 进度平滑滚动（seek 跳变也顺滑过渡） */
 }
 .t {
-  font-size: 13px;
+  font-size: calc(var(--u) * .6771); /* 13px */
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -191,21 +206,20 @@ body {
 /* ---------- 待命屏 ---------- */
 .idle-title {
   font-family: var(--serif);
-  font-size: clamp(64px, 11vw, 160px);
+  font-size: calc(var(--u) * 8.3333); /* 160px @1920 */
   color: var(--red);
   letter-spacing: .1em;
   animation: fadeUp 1s var(--ease);
 }
 .idle-sub {
-  margin-top: 3vh;
+  margin-top: calc(var(--u) * 1.6875); /* 3vh */
   color: var(--ink-2);
-  font-size: clamp(15px, 1.7vw, 24px);
+  font-size: calc(var(--u) * 1.25); /* 24px */
   letter-spacing: .4em;
 }
 
 /* ---------- 幻灯片版式 ---------- */
 .tmpl {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -213,12 +227,33 @@ body {
   width: 100%;
   height: 100%;
   z-index: 1;
-  padding: 6vh 6vw;
+  padding: calc(var(--u) * 3.375) calc(var(--u) * 6); /* 6vh 6vw */
+}
+/* 双根并存期间（旧根 slide-out + 新根 slide-in）互不挤压：absolute 脱离 .screen 的 flex 布局。
+   用 ID 提升特异性，防 .tmpl-quote 等同级类覆盖 position */
+#screen-slide > .tmpl {
+  position: absolute;
+  inset: 0;
+}
+/* 幻灯片内容切换：旧根滑出移除，新根弹性进入（buildSlide 附加类） */
+.tmpl.slide-in {
+  animation: slideIn .5s var(--spring) both;
+}
+.tmpl.slide-out {
+  animation: slideOut .28s var(--ease) both;
+  pointer-events: none;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(calc(var(--u) * 1.4583)) scale(.965); } /* 28px */
+  to { opacity: 1; transform: none; }
+}
+@keyframes slideOut {
+  to { opacity: 0; transform: translateY(calc(var(--u) * -.9375)) scale(.98); } /* -18px */
 }
 
 .tmpl-welcome .w-title {
   font-family: var(--serif);
-  font-size: clamp(64px, 11vw, 170px);
+  font-size: calc(var(--u) * 8.8542); /* 170px @1920 */
   color: var(--red);
   font-weight: 700;
   letter-spacing: .12em;
@@ -226,8 +261,8 @@ body {
   animation: fadeUp .8s var(--ease);
 }
 .tmpl-welcome .w-sub {
-  margin-top: 3vh;
-  font-size: clamp(20px, 2.6vw, 40px);
+  margin-top: calc(var(--u) * 1.6875); /* 3vh */
+  font-size: calc(var(--u) * 2.0833); /* 40px */
   color: var(--ink);
   letter-spacing: .3em;
   text-indent: .3em;
@@ -235,17 +270,17 @@ body {
   text-align: center;
 }
 .tmpl-welcome .w-date {
-  margin-top: 6vh;
+  margin-top: calc(var(--u) * 3.375); /* 6vh */
   display: flex;
   align-items: center;
-  gap: 1.4vw;
+  gap: calc(var(--u) * 1.4); /* 1.4vw */
   color: var(--ink-2);
-  font-size: clamp(15px, 1.8vw, 26px);
+  font-size: calc(var(--u) * 1.3542); /* 26px */
   letter-spacing: .2em;
 }
 .tmpl-welcome .w-date::before, .tmpl-welcome .w-date::after {
   content: "";
-  width: 6vw;
+  width: calc(var(--u) * 6); /* 6vw */
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--gold));
 }
@@ -253,30 +288,28 @@ body {
 
 .tmpl-speech .s-title {
   font-family: var(--serif);
-  font-size: clamp(34px, 4.6vw, 70px);
+  font-size: calc(var(--u) * 3.6458); /* 70px @1920 */
   color: var(--red);
   letter-spacing: .2em;
 }
 .tmpl-speech .s-body {
-  margin-top: 6vh;
-  width: min(70vw, 980px);
+  margin-top: calc(var(--u) * 3.375); /* 6vh */
+  width: calc(var(--u) * 51.0417); /* min(70vw,980px) @1920 */
+  max-width: 100%;
   font-family: var(--serif);
-  font-size: clamp(20px, 2.4vw, 34px);
+  font-size: calc(var(--u) * 1.7708); /* 34px */
   line-height: 2;
   text-align: justify;
   white-space: pre-wrap;
   color: var(--ink);
 }
 
-.tmpl-quote {
-  position: relative;
-}
 /* 文本包裹层：引号相对文本块浮动（左上/右下），文字与引号之间留出空隙（padding 以引号字号为基准） */
 .tmpl-quote .q-wrap {
   position: relative;
   display: inline-block;
-  max-width: min(78vw, 1000px);
-  font-size: clamp(80px, 10vw, 150px); /* 引号字号基准 */
+  max-width: calc(var(--u) * 52.0833); /* min(78vw,1000px) @1920 */
+  font-size: calc(var(--u) * 7.8125); /* 150px：引号字号基准 */
   padding: 1.1em 1.15em; /* 空隙：引号浮在 padding 区，不压文字（上下要盖过引号全角高） */
 }
 .tmpl-quote .q-mark, .tmpl-quote .q-mark-r {
@@ -294,44 +327,44 @@ body {
   position: relative;
   z-index: 1;
   font-family: var(--serif);
-  font-size: clamp(30px, 4.4vw, 68px);
+  font-size: calc(var(--u) * 3.5417); /* 68px @1920 */
   line-height: 1.7;
   color: var(--ink);
   white-space: pre-wrap;
   text-align: center;
 }
 .tmpl-quote .q-source {
-  margin-top: 5vh;
+  margin-top: calc(var(--u) * 2.8125); /* 5vh */
   color: var(--ink-2);
-  font-size: clamp(15px, 1.8vw, 26px);
+  font-size: calc(var(--u) * 1.3542); /* 26px */
   letter-spacing: .25em;
 }
 
 .tmpl-card .c-frame {
   position: relative;
   border: 1.5px solid var(--gold);
-  padding: 8vh 9vw;
+  padding: calc(var(--u) * 4.5) calc(var(--u) * 9); /* 8vh 9vw */
   text-align: center;
 }
 .tmpl-card .c-frame::before, .tmpl-card .c-frame::after {
   content: "";
   position: absolute;
-  width: 42px;
-  height: 42px;
+  width: calc(var(--u) * 2.1875); /* 42px */
+  height: calc(var(--u) * 2.1875);
   border: 2px solid var(--red);
 }
-.tmpl-card .c-frame::before { top: -8px; left: -8px; border-right: none; border-bottom: none; }
-.tmpl-card .c-frame::after { bottom: -8px; right: -8px; border-left: none; border-top: none; }
+.tmpl-card .c-frame::before { top: calc(var(--u) * -.4167); left: calc(var(--u) * -.4167); border-right: none; border-bottom: none; } /* -8px */
+.tmpl-card .c-frame::after { bottom: calc(var(--u) * -.4167); right: calc(var(--u) * -.4167); border-left: none; border-top: none; }
 .tmpl-card .c-title {
   font-family: var(--serif);
-  font-size: clamp(44px, 6.4vw, 96px);
+  font-size: calc(var(--u) * 5); /* 96px @1920 */
   color: var(--red);
   letter-spacing: .14em;
 }
 .tmpl-card .c-body {
-  margin-top: 4vh;
+  margin-top: calc(var(--u) * 2.25); /* 4vh */
   font-family: var(--serif);
-  font-size: clamp(19px, 2.2vw, 32px);
+  font-size: calc(var(--u) * 1.6667); /* 32px */
   line-height: 1.9;
   color: var(--ink);
   white-space: pre-wrap;
@@ -339,28 +372,29 @@ body {
 
 .tmpl-program .p-title {
   font-family: var(--serif);
-  font-size: clamp(30px, 4vw, 60px);
+  font-size: calc(var(--u) * 3.125); /* 60px @1920 */
   color: var(--red);
   letter-spacing: .2em;
-  margin-bottom: 5vh;
+  margin-bottom: calc(var(--u) * 2.8125); /* 5vh */
 }
 .tmpl-program .p-list {
-  width: min(76vw, 900px);
-  max-height: 62vh;
+  width: calc(var(--u) * 46.875); /* min(76vw,900px) @1920 */
+  max-width: 100%;
+  max-height: calc(var(--u) * 34.875); /* 62vh */
   overflow-y: auto;
   scrollbar-width: none;
   display: flex;
   flex-direction: column;
   padding: .6em 0; /* 首尾项被选中时 scale(1.12) 放大，给上下留出不被滚动容器裁切的空间 */
   align-items: center;
-  gap: 1.4vh;
+  gap: calc(var(--u) * .7875); /* 1.4vh = 15.12px @1920 */
 }
 .tmpl-program .p-row {
   font-family: var(--serif);
-  font-size: clamp(19px, 2.3vw, 34px);
+  font-size: calc(var(--u) * 1.7708); /* 34px */
   color: var(--ink);
-  padding: 1vh 2.4vw;
-  border-radius: 10px;
+  padding: calc(var(--u) * .5625) calc(var(--u) * 2.4); /* 1vh 2.4vw */
+  border-radius: calc(var(--u) * .5208); /* 10px */
   transition: all .45s var(--ease);
   white-space: pre-wrap;
   text-align: center;
@@ -373,11 +407,11 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3.2vh;
+  gap: calc(var(--u) * 1.8); /* 3.2vh */
   height: 100%;
 }
 .cl-time {
-  font-size: min(21vw, 34vh);
+  font-size: calc(var(--u) * 19.125); /* min(21vw,34vh) @1920 */
   line-height: 1;
   font-weight: 600;
   color: var(--ink);
@@ -388,7 +422,7 @@ body {
   white-space: nowrap;
 }
 .tmpl-clock .cl-date {
-  font-size: clamp(15px, 1.7vw, 26px);
+  font-size: calc(var(--u) * 1.3542); /* 26px */
   letter-spacing: .35em;
   color: var(--ink-2);
 }
@@ -398,9 +432,16 @@ body {
   transform: scale(1.12);
   background: var(--gold-soft);
   box-shadow: inset 0 0 0 1.5px rgba(201, 162, 39, .55), 0 8px 24px rgba(201, 162, 39, .22);
+  animation: pCur .55s var(--spring); /* 高亮切换：轻微弹跳 */
+}
+@keyframes pCur {
+  0% { transform: scale(1); }
+  55% { transform: scale(1.16); }
+  100% { transform: scale(1.12); }
 }
 
 /* ---------- 解锁遮罩 ---------- */
+/* 固定 px：这是“点一下”的交互目标，不参与弹性缩放（缩放后过大会挡住画面、过小难点） */
 #unlock {
   position: fixed;
   inset: 0;

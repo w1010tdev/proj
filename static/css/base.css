@@ -21,6 +21,12 @@
   --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
   --sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --ease: cubic-bezier(.22, .61, .36, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1); /* 弹性过冲：进入/强调动画 */
+  /* 弹性基准单位：min(100vw, 177.78vh) 的 1%（16:9 时恰好等于 1vw）。
+     基准取“可用空间的较小边”，所以任意屏幕比例下尺寸都等比缩放：
+     21:9 等超宽屏由高度决定、4:3 等窄屏由宽度决定，都不会溢出或挤压。
+     缩放倍数（浏览器 zoom / 系统 DPI）改变视口 CSS 尺寸，vw/vh 同步变化，故自动跟随。*/
+  --u: min(1vw, 1.77778vh);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -119,5 +125,14 @@ input[type="range"] { accent-color: var(--red); }
 
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 文本/内容换新：轻弹上浮（display/admin 共用） */
+.txt-pop {
+  animation: txtPop .45s var(--spring);
+}
+@keyframes txtPop {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
   to { opacity: 1; transform: none; }
 }

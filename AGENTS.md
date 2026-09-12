@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-元旦班会（New Year's class party）大屏展示系统：FastAPI 后端 + 两个原生 ES Module 前端页面（管理台 `/admin`、大屏 `/display`），通过单条 WebSocket 通道同步全量状态。零第三方前端库、无数据库、无构建系统、无测试、无 git。代码注释与 UI 均为中文。
+元旦班会（New Year's class party）大屏展示系统：FastAPI 后端 + 两个原生 ES Module 前端页面（管理台 `/admin`、大屏 `/display`），通过单条 WebSocket 通道同步全量状态。零第三方前端库、无数据库、无构建系统、无测试。git 仓库仅 `init` 一个基线提交（`data/`、`media/` 已 gitignore）。代码注释与 UI 均为中文。
 
 ## Project Overview
 
@@ -65,17 +65,18 @@ python -m py_compile app.py state.py store.py
 - **定时器清理**：`clockTimer` 在 clock 模板 `build()` 内先清再设（250ms tick）；`clearInterval` 不写 if guard（WHATWG no-op）。
 - **UI 文案术语**：幻灯片上屏 = 「装填」（代码内部仍叫 on-air/apply）；播放/音量/删除已改回常规词。
 - **状态解耦**：编辑器 `selectedId` 与上屏 slide **刻意分离**；列表仅 onAirKey 变化时重渲染（防打断悬停）；`openEditor` 不等 state 就绪（init/onState 重试）。
+- **动效约定**：进入/强调用 `--spring`，位移/淡出用 `--ease`。文本换新加 `.txt-pop`（base.css，两端共用）；大屏切版 `slide-in`/`slide-out`（旧根延迟 300ms 移除，双根并存期间靠 `#screen-slide > .tmpl` 的 absolute 不互挤）；管理台列表 `rowIn`/`rowOut`（`--i` 决定逐行延迟，删除先滑出 270ms 再真删）、弹窗 `.closing` 淡出（JS 延迟 260ms 后才加 `hidden`）。
 
 ## Important Files
 
 - `app.py` — 全部 REST 路由 + WS `handle()`（消息协议权威定义）。
 - `state.py` — `ShowState`（字段/默认值）、`snapshot()`、`Hub.broadcast`、`emit()`。
 - `store.py` — `Store` 方法（`create_slide(template_id,name,slots)`、`update_slide(sid,name,slots,highlight)`、`duplicate_slide`、`add_song`、歌词增删）、`new_id(prefix)`、默认版式定义（6 模板）。
-- `static/js/admin.js` — 控制台全部逻辑（626 行）。
+- `static/js/admin.js` — 控制台全部逻辑（约 660 行）。
 - `static/js/display.js` — 大屏渲染：`RENDERERS`（welcome/speech/quote/card/program/clock，各 `build(slots)→{root,els}`；clock 无槽位）、音频播放、锁屏、进度回传。
 - `static/css/base.css` — 设计 token（见下），admin/display 共用。
 
-**设计 token**（base.css `:root`）：米白 `--bg:#FAF6EF`、墨 `--ink:#3A332C`、朱红 `--red:#C8402C`、鎏金 `--gold:#C9A227`、深鎏金 `--gold-deep:#A3841E`（米白底上对比更强）、`--gold-soft:#F3E8C8`、`--ink-2/--ink-3`；衬线 `--serif`（Songti SC 优先）、无衬线 `--sans`；缓动 `--ease:cubic-bezier(.22,.61,.36,1)`。大字时钟用 Segoe UI + tabular-nums。CSS 尺寸惯例：`clamp(min, vw 基准, max)` + `vh/vw` 响应式。
+**设计 token**（base.css `:root`）：米白 `--bg:#FAF6EF`、墨 `--ink:#3A332C`、朱红 `--red:#C8402C`、鎏金 `--gold:#C9A227`、深鎏金 `--gold-deep:#A3841E`（米白底上对比更强）、`--gold-soft:#F3E8C8`、`--ink-2/--ink-3`；衬线 `--serif`（Songti SC 优先）、无衬线 `--sans`；缓动 `--ease:cubic-bezier(.22,.61,.36,1)`、弹性 `--spring:cubic-bezier(.34,1.56,.64,1)`（进入/强调动画的过冲）。大字时钟用 Segoe UI + tabular-nums。CSS 尺寸惯例：`clamp(min, vw 基准, max)` + `vh/vw` 响应式。
 
 ## Runtime/Tooling Preferences
 

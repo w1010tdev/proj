@@ -46,11 +46,19 @@
   font-weight: 600;
   border-bottom-color: var(--red);
   background: rgba(200, 64, 44, .06);
+  animation: tabPop .4s var(--spring);
+}
+@keyframes tabPop {
+  from { transform: translateY(3px) scale(.95); }
+  to { transform: none; }
 }
 
 main { padding: 18px 28px 40px; max-width: 1280px; margin: 0 auto; }
 .tab-panel { display: none; }
-.tab-panel.active { display: block; }
+.tab-panel.active {
+  display: block;
+  animation: fadeUp .45s var(--ease); /* 每次切 tab 面板淡入上浮 */
+}
 .tab-panel .card + .card { margin-top: 18px; }
 
 /* ---------- 播放器 ---------- */
@@ -132,6 +140,16 @@ main { padding: 18px 28px 40px; max-width: 1280px; margin: 0 auto; }
   padding: 10px 14px;
   border-radius: 10px;
   transition: all .18s var(--ease);
+  animation: rowIn .45s var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 34ms); /* 列表重建：逐行弹入 */
+}
+.song-row.row-leave { animation: rowOut .26s var(--ease) both; animation-delay: 0s; }
+@keyframes rowIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rowOut {
+  to { opacity: 0; transform: translateX(30px) scale(.97); }
 }
 .song-row:hover { background: var(--bg-soft); transform: translateX(3px); }
 .song-row.current { background: var(--red-soft); }
@@ -171,6 +189,11 @@ main { padding: 18px 28px 40px; max-width: 1280px; margin: 0 auto; }
   animation: fadeIn .2s var(--ease);
 }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+/* 关闭：遮罩淡出 + 弹窗下缩（JS 加 .closing，延迟 260ms 后隐藏） */
+.modal-mask.closing { animation: fadeOut .24s var(--ease) both; }
+.modal-mask.closing .modal { animation: modalOut .26s var(--ease) both; }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes modalOut { to { opacity: 0; transform: translateY(14px) scale(.96); } }
 .modal {
   width: min(560px, 92vw);
   max-height: 90vh;
@@ -290,7 +313,10 @@ main { padding: 18px 28px 40px; max-width: 1280px; margin: 0 auto; }
   display: flex;
   align-items: center;
   gap: 8px;
+  animation: rowIn .45s var(--spring) backwards;
+  animation-delay: calc(var(--i, 0) * 34ms);
 }
+.slide-row.row-leave { animation: rowOut .26s var(--ease) both; animation-delay: 0s; }
 .slide-row:hover { background: var(--bg-soft); }
 /* 选中项：淡金底 + 金色描边（上屏另有红标签，两者不冲突） */
 .slide-row.selected {
@@ -329,6 +355,7 @@ main { padding: 18px 28px 40px; max-width: 1280px; margin: 0 auto; }
 }
 
 .editor.empty { display: flex; align-items: center; justify-content: center; min-height: 220px; }
+.editor.pop { animation: fadeUp .35s var(--ease); } /* 打开编辑区：淡入上浮 */
 .editor .field { margin-bottom: 16px; }
 .field-label {
   display: block;
@@ -361,4 +388,9 @@ main { padding: 18px 28px 40px; max-width: 1280px; margin: 0 auto; }
   border-color: var(--red);
   color: var(--red-deep);
   font-weight: 600;
+  animation: progCur .4s var(--spring);
+}
+@keyframes progCur {
+  from { transform: scale(.975); }
+  to { transform: none; }
 }
