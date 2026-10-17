@@ -8,7 +8,18 @@ const stage = $("lyric-stage"), scrollEl = $("lyric-scroll");
 const coverWrap = $("cover-wrap"), coverImg = $("cover-img");
 const barFill = $("bar-fill"), tNow = $("t-now"), tTotal = $("t-total");
 const unlockEl = $("unlock");
-const screens = { song: $("screen-song"), slide: $("screen-slide"), idle: $("screen-idle") };
+const timerOverlay = $("timer-overlay"), timerDigits = $("timer-digits");
+const blackoutEl = $("blackout");
+const lotteryStage = $("lottery-stage");
+const lotteryName = $("lottery-name"), lotteryNote = $("lottery-note");
+const screens = {
+  song: $("screen-song"), slide: $("screen-slide"),
+  lottery: $("screen-lottery"), idle: $("screen-idle"),
+};
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const previewMode = new URLSearchParams(location.search).has("preview");
+let activeScreen = "idle";
+const screenTimers = new Map();
 
 let st = null;
 let audio = null;
@@ -17,11 +28,14 @@ let pendingPlay = false;
 let loadedSongId = null;
 let clockTimer = null; // 时钟模板的整屏时钟定时器
 let lyricLyrics = { kind: "plain", lines: [] };
-let lyricIdx = -1;
-let shiftTimer = null; // 切句过渡：阶段2 上移定时器
-let activateTimer = null; // 切句过渡：阶段3 新行激活定时器（阶段2 后 +50ms）
+let lyricIdx = -1; // 当前行索引（-1 = 尚未定位）
+let lyricRaf = 0; // 切句轮询句柄（rAF 读 currentTime，精度远高于 timeupdate）
 let lastSeq = 0;
 let audioEnded = false;
+let timerOffset = 0;
+let lotteryRoll = 0;
+let lotteryRollKey = "";
+let ws = null;
 
 let slideRoot = null, slideEls = null, slideKey = "";
 
@@ -32,23 +46,90 @@ const el = (tag, cls, text) => {
   return n;
 };
 
-// 歌词窗口：当前行 ±3 行，动态构建（偏移 0 为当前行）
-const LYR_OFFSETS = [-3, -2, -1, 0, 1, 2, 3];
-const slotClass = (off) =>
-  off === 0 ? "cur"
-    : Math.abs(off) === 1 ? "slot1"
-    : Math.abs(off) === 2 ? "slot2" : "slot3";
-const lyrEls = {};
-for (const off of LYR_OFFSETS) {
-  const node = el("div", "lyric-line " + slotClass(off));
-  stage.append(node);
-  lyrEls[off] = node;
-}
-
 const fmt = (s) => {
   if (!isFinite(s) || s < 0) s = 0;
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 };
+
+const fmtTimer = (s) => {
+  const total = Math.max(0, Math.ceil(s || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  return h
+    ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+    : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+};
+
+// ---------- 倒计时悬浮层 ----------
+function timerRemaining() {
+  const t = st?.timer;
+  if (!t) return 0;
+  if (t.status === "running" && t.endsAt) {
+    return Math.max(0, (t.endsAt - (Date.now() - timerOffset)) / 1000);
+  }
+  return Math.max(0, t.remaining || 0);
+}
+
+function renderTimer() {
+  const t = st?.timer;
+  const visible = !previewMode && t && t.status !== "idle" && t.duration > 0;
+  timerOverlay.classList.toggle("hidden", !visible);
+  if (!visible) return;
+  const remaining = timerRemaining();
+  timerDigits.textContent = fmtTimer(remaining);
+  timerOverlay.classList.toggle("paused", t.status === "paused");
+  timerOverlay.classList.toggle("urgent", t.status === "ended" ||
+    (t.status === "running" && remaining <= 10));
+  timerOverlay.classList.toggle("ended", t.status === "ended");
+  timerOverlay.querySelector(".timer-label").textContent =
+    t.status === "ended" ? "时间到" : t.status === "paused" ? "计时暂停" : "环节倒计时";
+}
+setInterval(renderTimer, 200);
+
+// ---------- 现场抽签 ----------
+function stopLotteryRoll() {
+  clearInterval(lotteryRoll);
+  lotteryRoll = 0;
+}
+
+function renderLottery(s) {
+  if (s.mode !== "lottery") {
+    stopLotteryRoll();
+    lotteryRollKey = "";
+    return;
+  }
+  const lot = s.lottery;
+  const key = `${lot.status}\u0001${lot.winner || ""}\u0001${(lot.pool || []).join("\u0001")}`;
+  if (key === lotteryRollKey) return;
+  lotteryRollKey = key;
+  stopLotteryRoll();
+  lotteryStage.classList.toggle("rolling", lot.status === "rolling");
+  lotteryStage.classList.toggle("revealed", lot.status === "winner");
+
+  if (lot.status === "rolling") {
+    const pool = lot.pool || [];
+    if (!pool.length) {
+      lotteryName.textContent = "准备中";
+      lotteryNote.textContent = "等待名单";
+      return;
+    }
+    let i = Math.floor(Math.random() * Math.max(1, pool.length));
+    const paint = () => {
+      lotteryName.textContent = pool[i % pool.length] || "准备中";
+      i += 1;
+    };
+    paint();
+    lotteryNote.textContent = `${pool.length} 个名字在跳动 · 准备揭晓`;
+    lotteryRoll = setInterval(paint, 72);
+  } else if (lot.status === "winner") {
+    lotteryName.textContent = lot.winner || "—";
+    lotteryNote.textContent = "恭喜，结果已锁定";
+  } else {
+    lotteryName.textContent = "准备中";
+    lotteryNote.textContent = "等待控制台开始抽取";
+  }
+}
 
 // ---------- 音频 ----------
 function ensureAudio() {
@@ -56,7 +137,13 @@ function ensureAudio() {
   audio = new Audio();
   audio.preload = "auto";
   audio.addEventListener("timeupdate", onTimeUpdate);
-  audio.addEventListener("ended", () => { audioEnded = true; sendProgress(true); });
+  audio.addEventListener("play", startLyricLoop); // 播放中才轮询切句
+  audio.addEventListener("pause", stopLyricLoop);
+  audio.addEventListener("ended", () => {
+    audioEnded = true;
+    stopLyricLoop();
+    sendProgress(true);
+  });
   audio.addEventListener("error", () => {
     if (audio && audio.src) ws.send({ type: "song.error" });
   });
@@ -128,48 +215,108 @@ function currentLyricIndex(t) {
   return idx;
 }
 
+// ---------- 歌词轨道（真实滚动）----------
+// 全部歌词行常驻一条轨道，切句只做两件事：改各行的「档位 class」+ 移动整条轨道。
+// 行盒高度由固定 line-height 决定（与字号无关），因此：
+//   1) 字号过渡不改变布局高度，滚动目标在切句瞬间即确定，不会边滚边漂；
+//   2) 定位用的是每行的真实排版位置，长短行 / 换行行的位移量永远精确；
+//   3) 位移只用一个 transform 过渡，下一句可随时打断并从当前位置续接（密集切句不硬跳）。
+const lyricTrack = el("div", "lyric-track");
+stage.append(lyricTrack);
+let lyricRows = [];
+let lyricY = null; // 当前位移值（相同则不重设，避免打断进行中的过渡）
+
+// 档位 = 与当前行的距离（0 当前 / 1 相邻 / 2、3 渐远 / 更远淡出）
+function tierClass(d) {
+  return d === 0 ? "cur" : d === 1 ? "near" : d === 2 ? "far2" : d === 3 ? "far3" : "far4";
+}
+
+function buildLyricTrack() {
+  lyricTrack.textContent = "";
+  lyricRows = [];
+  lyricY = null;
+  for (const l of lyricLyrics.lines) {
+    const row = el("div", "lyric-line");
+    row.append(el("span", "lyric-main", l.text || ""));
+    if (l.trans) row.append(el("span", "lyric-trans", l.trans));
+    lyricTrack.append(row);
+    lyricRows.push(row);
+  }
+  sizeLyricRows();
+}
+
+// 用「当前行字号」预量每一行的高度并锁定。这样切句时只改变字形与颜色，
+// 轨道总高度和每行 offsetTop 都保持不变；长句在当前字号下换行也不会把整条轨道顶偏。
+function sizeLyricRows() {
+  if (!lyricRows.length) return;
+  lyricTrack.classList.add("lyric-sizing");
+  for (const row of lyricRows) {
+    row.className = "lyric-line cur";
+    row.style.height = "";
+  }
+  void lyricTrack.offsetHeight; // 先统一完成排版，再批量读高度
+  const heights = lyricRows.map((row) => Math.ceil(row.getBoundingClientRect().height));
+  for (let i = 0; i < lyricRows.length; i++) {
+    lyricRows[i].style.height = `${heights[i]}px`;
+  }
+  lyricTrack.classList.remove("lyric-sizing");
+}
+
+// 让第 i 行居中：位移 = 窗口中心 - 该行中心（用真实排版位置，长短行都准）
+function scrollLyricTo(i, animate) {
+  const row = lyricRows[i];
+  if (!row) return;
+  if (!stage.clientHeight) return; // 屏被隐藏（如幻灯片模式下放着音乐）：等切回歌曲屏再定位
+  const y = Math.round(stage.clientHeight / 2 - (row.offsetTop + row.offsetHeight / 2));
+  if (animate && y === lyricY) return; // 目标未变：别动，免得打断进行中的过渡
+  lyricY = y;
+  if (!animate) lyricTrack.style.transition = "none";
+  lyricTrack.style.transform = `translateY(${y}px)`;
+  if (!animate) {
+    void lyricTrack.offsetHeight; // 强制落位，避免下次过渡从旧位置滑过来
+    lyricTrack.style.transition = "";
+  }
+}
+
+function setLyricIndex(i, animate = true) {
+  if (i === lyricIdx || !lyricRows.length) return;
+  lyricIdx = i;
+  lyricRows.forEach((row, k) => {
+    const cls = "lyric-line " + tierClass(Math.abs(k - i));
+    if (row.className !== cls) row.className = cls; // 档位没变的行不动，避免打断字号过渡
+  });
+  scrollLyricTo(i, animate);
+}
+
+function lyricTick() {
+  lyricRaf = requestAnimationFrame(lyricTick);
+  if (!audio || audio.paused || !st || st.mode !== "song") return;
+  if (lyricLyrics.kind !== "lrc") return;
+  const i = currentLyricIndex(audio.currentTime);
+  if (i !== lyricIdx) setLyricIndex(i);
+}
+
+function startLyricLoop() {
+  if (!lyricRaf) lyricRaf = requestAnimationFrame(lyricTick);
+}
+
+function stopLyricLoop() {
+  cancelAnimationFrame(lyricRaf);
+  lyricRaf = 0;
+}
+
+function renderLyricWindow() {
+  // LRC：重建轨道并定位到当前行（无过渡，避免从上一首的位置滑过来）
+  buildLyricTrack();
+  if (lyricLyrics.kind !== "lrc" || !lyricRows.length) return;
+  const target = lyricIdx >= 0 ? lyricIdx : 0;
+  lyricIdx = -1; // 轨道已重建：清掉「已应用」标记，强制重新设定档位
+  setLyricIndex(target, false);
+}
+
 function onTimeUpdate() {
   if (!audio || !st || st.mode !== "song") return;
   updateBar();
-  if (lyricLyrics.kind === "lrc") {
-    const i = currentLyricIndex(audio.currentTime);
-    if (i !== lyricIdx) {
-      if (shiftTimer || activateTimer) {
-        // 上一句过渡未完成又切行（seek/快进）：清掉定时器直接同步渲染，避免错乱
-        clearTimeout(shiftTimer); shiftTimer = null;
-        clearTimeout(activateTimer); activateTimer = null;
-        lyricIdx = i;
-        renderLyricWindow();
-        stage.classList.remove("lyric-shift");
-        return;
-      }
-      // 阶段 1（t=0）：旧行取消激活（去 cur → 变色缩小）
-      const curNode = lyrEls[0];
-      if (curNode && !curNode.classList.contains("ghost")) {
-        curNode.classList.remove("cur");
-        curNode.classList.add("slot1");
-      }
-      const dir = i > lyricIdx ? 1 : -1;
-      // 阶段 2（+0.1s）：新内容上屏（暂不激活）+ 整体上移
-      shiftTimer = setTimeout(() => {
-        shiftTimer = null;
-        lyricIdx = i;
-        renderLyricWindow(true);
-        const dist = Math.max(lyrEls[1].offsetTop - lyrEls[0].offsetTop, 1);
-        stage.style.setProperty("--shift-y", dir * dist + "px");
-        stage.classList.remove("lyric-shift");
-        void stage.offsetWidth;
-        stage.classList.add("lyric-shift");
-        // 阶段 3（+0.1s）：新行放大激活，与上移略微错开
-        activateTimer = setTimeout(() => {
-          activateTimer = null;
-          const c = lyrEls[0];
-          c.classList.remove("slot1");
-          c.classList.add("cur");
-        }, 100);
-      }, 100);
-    }
-  }
 }
 
 function updateBar() {
@@ -180,27 +327,7 @@ function updateBar() {
   if (isFinite(d) && d > 0) tTotal.textContent = fmt(d);
 }
 
-function renderLyricWindow(suppressCur) {
-  const lines = lyricLyrics.lines;
-  for (const off of LYR_OFFSETS) {
-    const idx = lyricIdx + off;
-    const node = lyrEls[off];
-    // 归一化档位（渲染即定档）；suppressCur 时当前行暂以小号显示，等上移开始后再激活
-    node.className = "lyric-line " + (off === 0 && suppressCur ? "slot1" : slotClass(off));
-    node.classList.toggle("ghost", idx < 0 || idx >= lines.length);
-    if (idx < 0 || idx >= lines.length) {
-      node.textContent = "";
-      continue;
-    }
-    node.textContent = "";
-    node.append(el("span", "lyric-main", lines[idx].text));
-    if (lines[idx].trans) node.append(el("span", "lyric-trans", lines[idx].trans));
-  }
-}
-
 function renderLyricsUI() {
-  if (shiftTimer) { clearTimeout(shiftTimer); shiftTimer = null; }
-  if (activateTimer) { clearTimeout(activateTimer); activateTimer = null; }
   const lines = lyricLyrics.lines;
   if (lyricLyrics.kind === "plain" && lines.length) {
     stage.classList.add("hidden");
@@ -210,8 +337,7 @@ function renderLyricsUI() {
   } else {
     scrollEl.classList.add("hidden");
     stage.classList.remove("hidden");
-    if (lyricLyrics.kind === "lrc") renderLyricWindow();
-    else for (const off of LYR_OFFSETS) lyrEls[off].textContent = "";
+    renderLyricWindow();
   }
 }
 
@@ -301,6 +427,16 @@ function unloadSong() {
   tNow.textContent = "0:00";
   tTotal.textContent = "0:00";
 }
+
+// 窗口尺寸变化（全屏切换/缩放）：重新居中，避免停在旧位置上
+window.addEventListener("resize", () => {
+  if (lyricLyrics.kind === "lrc" && lyricIdx >= 0) {
+    const target = lyricIdx;
+    sizeLyricRows();
+    lyricIdx = -1;
+    setLyricIndex(target, false);
+  }
+});
 
 // ---------- 幻灯片渲染 ----------
 const renderers = {
@@ -445,13 +581,62 @@ function applyHighlight(idx) {
 
 // ---------- 状态应用 ----------
 function showScreen(name) {
-  // 屏幕切换不带动画（瞬时隐藏/显示）；屏内动画由内容自身负责（slide-in/stage-swap 等）
-  for (const [k, v] of Object.entries(screens)) v.classList.toggle("hidden", k !== name);
+  const next = screens[name];
+  if (!next || activeScreen === name) {
+    if (next) next.classList.remove("hidden");
+    return;
+  }
+  const prev = screens[activeScreen];
+
+  // 只让上一屏与新屏参与交叉过渡；连续快速切换时取消旧定时器，避免把新屏误藏。
+  for (const screen of Object.values(screens)) {
+    const timer = screenTimers.get(screen);
+    if (timer) {
+      clearTimeout(timer);
+      screenTimers.delete(screen);
+    }
+    if (screen === next || screen === prev) continue;
+    screen.classList.add("hidden");
+    screen.classList.remove("screen-enter", "screen-leave");
+  }
+
+  next.classList.remove("hidden", "screen-leave");
+  void next.offsetWidth;
+  next.classList.add("screen-enter");
+  screenTimers.set(next, setTimeout(() => {
+    next.classList.remove("screen-enter");
+    screenTimers.delete(next);
+  }, reducedMotion.matches ? 0 : 620));
+
+  if (prev) {
+    prev.classList.remove("screen-enter");
+    void prev.offsetWidth;
+    prev.classList.add("screen-leave");
+    screenTimers.set(prev, setTimeout(() => {
+      prev.classList.add("hidden");
+      prev.classList.remove("screen-leave");
+      screenTimers.delete(prev);
+    }, reducedMotion.matches ? 0 : 300));
+  }
+
+  activeScreen = name;
+  // 新屏拿到真实尺寸后再定位歌词；隐藏期间量不到 offsetTop。
+  requestAnimationFrame(() => {
+    if (name === "song" && lyricLyrics.kind === "lrc" && lyricIdx >= 0) {
+      scrollLyricTo(lyricIdx, false);
+    }
+  });
 }
 
 function onState(reason, s) {
   st = s;
   lastSeq = s.seq;
+  timerOffset = Date.now() - (s.timer?.now || Date.now());
+  blackoutEl.classList.toggle("hidden", !s.blackout);
+  renderTimer();
+  renderLottery(s);
+  screens.song.classList.toggle("playing", s.song.status === "playing");
+  screens.song.classList.toggle("has-song", !!s.song.id);
 
   // 音频（与画面模式无关，幻灯片下可继续播放背景音乐）
   if (reason === "restore" || reason === "select") {
@@ -473,6 +658,8 @@ function onState(reason, s) {
       waitMetadata().then(() => {
         if (audio && loadedSongId === s.song.id) {
           try { audio.currentTime = s.song.position; } catch { /* 忽略 */ }
+          // 跳转不做滚动过渡：直接落到目标行
+          if (lyricLyrics.kind === "lrc") setLyricIndex(currentLyricIndex(audio.currentTime), false);
         }
       });
     } else if (reason === "volume") {
@@ -493,6 +680,9 @@ function onState(reason, s) {
     unlockEl.classList.add("hidden"); // 幻灯片不需要解锁，别挡画面
     if (reason === "apply" || reason === "restore" || !slideRoot) buildSlide(s);
     else patchSlide(s);
+  } else if (s.mode === "lottery") {
+    showScreen("lottery");
+    unlockEl.classList.add("hidden");
   } else {
     showScreen("idle");
     unlockEl.classList.add("hidden");
@@ -512,4 +702,20 @@ unlockEl.addEventListener("click", () => {
   }
 });
 
-const ws = connectWs({ role: "display", onState, onStatus: () => {} });
+if (previewMode) {
+  document.body.classList.add("preview");
+  unlockEl.classList.add("hidden");
+  timerOverlay.classList.add("hidden");
+  blackoutEl.classList.add("hidden");
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin) return;
+    if (e.data?.type === "preview-slide" && e.data.slide) {
+      showScreen("slide");
+      buildSlide({ slide: e.data.slide });
+    } else if (e.data?.type === "preview-clear") {
+      showScreen("idle");
+    }
+  });
+} else {
+  ws = connectWs({ role: "display", onState, onStatus: () => {} });
+}

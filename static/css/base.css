@@ -22,6 +22,12 @@
   --sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --ease: cubic-bezier(.22, .61, .36, 1);
   --spring: cubic-bezier(.34, 1.56, .64, 1); /* 弹性过冲：进入/强调动画 */
+  --ease-out: cubic-bezier(.16, 1, .3, 1); /* 长距离位移：尾段柔和收住 */
+  --ease-soft: cubic-bezier(.25, .46, .45, .94); /* 短距离淡入/颜色过渡 */
+  --spring-soft: cubic-bezier(.22, 1.35, .36, 1); /* 轻微过冲，避免列表入场发跳 */
+  --dur-fast: .16s;
+  --dur-normal: .26s;
+  --dur-slow: .52s;
   /* 弹性基准单位：min(100vw, 177.78vh) 的 1%（16:9 时恰好等于 1vw）。
      基准取“可用空间的较小边”，所以任意屏幕比例下尺寸都等比缩放：
      21:9 等超宽屏由高度决定、4:3 等窄屏由宽度决定，都不会溢出或挤压。
@@ -36,25 +42,35 @@ body {
   color: var(--ink);
   font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 button { font-family: inherit; cursor: pointer; }
 input, textarea { font-family: inherit; }
 ul, ol { list-style: none; }
+::selection { background: rgba(200, 64, 44, .16); color: var(--ink); }
 
 .hidden { display: none !important; }
 
 /* ---------- 按钮 ---------- */
 .btn {
+  position: relative;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   padding: 8px 16px;
   font-size: 14px;
   background: transparent;
   color: var(--ink);
-  transition: all .18s var(--ease);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease-soft),
+    background-color var(--dur-fast) var(--ease-soft),
+    border-color var(--dur-fast) var(--ease-soft),
+    box-shadow var(--dur-normal) var(--ease-soft);
 }
-.btn:hover { transform: translateY(-1px); }
-.btn:active { transform: translateY(0) scale(.97); }
+.btn:hover { transform: translateY(-2px); }
+.btn:active { transform: translateY(0) scale(.965); transition-duration: 90ms; }
+.btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .btn-red {
   background: var(--red);
@@ -76,7 +92,7 @@ ul, ol { list-style: none; }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 20px;
-  animation: fadeUp .4s var(--ease);
+  animation: fadeUp .48s var(--ease-out);
 }
 .card-head {
   display: flex;
@@ -105,9 +121,13 @@ ul, ol { list-style: none; }
   font-size: 14px;
   color: var(--ink);
   outline: none;
-  transition: border-color .15s, box-shadow .15s;
+  transition:
+    border-color var(--dur-fast) var(--ease-soft),
+    box-shadow var(--dur-normal) var(--ease-soft),
+    background-color var(--dur-fast) var(--ease-soft);
 }
 .input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 162, 39, .15); }
+.input:focus-visible { outline: none; }
 textarea.input { resize: vertical; line-height: 1.7; }
 
 .badge {
@@ -130,9 +150,19 @@ input[type="range"] { accent-color: var(--red); }
 
 /* 文本/内容换新：轻弹上浮（display/admin 共用） */
 .txt-pop {
-  animation: txtPop .45s var(--spring);
+  animation: txtPop .42s var(--spring-soft);
 }
 @keyframes txtPop {
-  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  from { opacity: 0; transform: translateY(7px) scale(.99); }
   to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-delay: 0s !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }

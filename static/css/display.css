@@ -13,6 +13,24 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  transform-origin: center;
+}
+.screen.screen-enter {
+  z-index: 2;
+  animation: screenEnter .56s var(--ease-out) both;
+}
+.screen.screen-leave {
+  z-index: 1;
+  pointer-events: none;
+  animation: screenLeave .3s var(--ease-soft) both;
+}
+@keyframes screenEnter {
+  from { opacity: 0; transform: scale(1.006); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes screenLeave {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(.996); }
 }
 
 /* 漂浮光斑背景（纯装饰，超出部分由 body overflow:hidden 裁掉，故仍用 vw/vh） */
@@ -50,12 +68,23 @@ body {
   font-size: calc(var(--u) * 3.3333); /* 64px @1920 */
   color: var(--ink);
   letter-spacing: calc(var(--u) * .1042); /* 2px */
+  text-shadow: 0 8px 34px rgba(74, 60, 40, .055);
 }
 .song-head p {
   font-size: calc(var(--u) * 1.25); /* 24px @1920 */
   color: var(--ink-2);
   margin-top: calc(var(--u) * .4167); /* 8px */
   letter-spacing: calc(var(--u) * .2083); /* 4px */
+}
+.screen-enter .song-head h1 { animation: songTitleIn .66s .04s var(--ease-out) both; }
+.screen-enter .song-head p { animation: softRise .58s .1s var(--ease-out) both; }
+@keyframes songTitleIn {
+  from { opacity: 0; transform: translateY(calc(var(--u) * .75)); letter-spacing: .02em; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes softRise {
+  from { opacity: 0; transform: translateY(calc(var(--u) * .55)); }
+  to { opacity: 1; transform: none; }
 }
 .song-body {
   flex: 1;
@@ -68,13 +97,38 @@ body {
   z-index: 1;
 }
 .cover-wrap {
+  position: relative;
+  isolation: isolate;
   flex: 0 0 auto;
   width: calc(var(--u) * 19.125); /* min(34vh,26vw) @1920 */
   /* 封面加载前始终占位（灰块），防止歌词窗口横向跳动 */
   background: rgba(58, 51, 44, .07);
   border-radius: calc(var(--u) * .7292); /* 14px */
 }
+.cover-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(201, 162, 39, .27), rgba(200, 64, 44, .11) 48%, transparent 72%);
+  filter: blur(calc(var(--u) * 1.8));
+  opacity: 0;
+  transform: scale(.86);
+  transition: opacity .8s var(--ease-soft);
+  pointer-events: none;
+}
+.screen-song.playing .cover-wrap::after {
+  opacity: 1;
+  animation: coverGlow 5.6s ease-in-out infinite alternate;
+}
+@keyframes coverGlow {
+  from { transform: scale(.94); opacity: .62; }
+  to { transform: scale(1.16); opacity: 1; }
+}
 .cover-wrap img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
@@ -82,9 +136,10 @@ body {
   border: 2px solid var(--gold);
   box-shadow: 0 18px 48px rgba(74, 60, 40, .22);
   opacity: 0; /* 切歌时新封面淡入（onload 后加 .loaded） */
-  transition: opacity .5s var(--ease);
+  transition: opacity .58s var(--ease-soft), transform .7s var(--ease-out), box-shadow .7s var(--ease-soft);
 }
-.cover-wrap img.loaded { opacity: 1; }
+.cover-wrap img.loaded { opacity: 1; transform: none; box-shadow: 0 20px 52px rgba(74, 60, 40, .24); }
+.screen-enter .cover-wrap img { transform: translateY(calc(var(--u) * .7)) rotate(-.8deg); }
 /* 切歌：歌词窗口重绘时弹入 */
 .lyric-stage.stage-swap {
   animation: stageSwap .5s var(--spring);
@@ -93,44 +148,74 @@ body {
   from { opacity: 0; transform: translateY(calc(var(--u) * .9375)); } /* 18px */
   to { opacity: 1; transform: none; }
 }
+/* 歌词：真实轨道滚动 —— 全部行常驻，整条轨道用 translateY 平滑移动，当前行居中。
+   关键：行盒高度用固定 line-height（与字号无关），所以字号过渡不改变布局高度，
+   滚动目标在切句瞬间即确定、不会边滚边漂 —— 旧版「内容瞬移 + 假位移」发飘的根源。 */
 .lyric-stage {
   flex: 1;
+  align-self: stretch;
+  height: 100%;
   min-width: 0;
   min-height: 0; /* 允许 flex 压缩，小窗口下不撑出容器（越界到进度条） */
   max-height: 100%;
   max-width: calc(var(--u) * 50); /* min(62vw,960px) @1920 */
-  display: grid;
-  /* cur 槽位（minmax 自动扩容），上下各 3 槽（min 32px；外层槽内容可被遮挡，接受） */
-  grid-template-rows: repeat(3, minmax(calc(var(--u) * 1.6667), 1fr)) minmax(calc(var(--u) * 6.9792), auto) repeat(3, minmax(calc(var(--u) * 1.6667), 1fr));
-  align-items: stretch;
-  gap: calc(var(--u) * 1.3542); /* 行间距 @1920 = min(3.6vh,26px)：未激活行之间保持更大间隔 */
+  position: relative;
+  overflow: hidden; /* 轨道超出窗口的部分裁掉 */
+  background: radial-gradient(ellipse at center, rgba(200, 64, 44, .036), transparent 58%);
   mask-image: linear-gradient(to bottom,
     transparent 0%, rgba(0, 0, 0, .5) 6%, #000 12%, #000 88%, rgba(0, 0, 0, .5) 94%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom,
     transparent 0%, rgba(0, 0, 0, .5) 6%, #000 12%, #000 88%, rgba(0, 0, 0, .5) 94%, transparent 100%);
 }
+.lyric-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* 单一位移过渡：下一句可随时打断，并从当前位置续接（密集切句不再硬跳） */
+  transition: transform .58s var(--ease-out);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.lyric-track.lyric-sizing .lyric-line { transition: none !important; }
 .lyric-line {
   font-family: var(--serif);
   color: var(--ink-2);
   text-align: center;
   padding: 0 calc(var(--u) * 6); /* 6vw */
-  transition: all .3s var(--ease);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: .2em; /* 未激活行内英译间隔收紧（cur 行 .18em 显式覆盖，不动） */
-  /* 不设 min-height:0 —— grid 行的 minmax(1.6667u, 1fr) 最低高度才能生效 */
+  gap: calc(var(--u) * .15); /* 原文与翻译之间 */
+  padding-block: calc(var(--u) * .3);
+  /* 行盒高度固定（64px @1920）：字号变化不改变布局高度，见上方说明 */
+  line-height: calc(var(--u) * 3.3333);
+  min-height: calc(var(--u) * 3.3333);
+  font-size: calc(var(--u) * .9896); /* 基准 19px */
+  opacity: 0; /* 远端行淡出（与外层 mask 渐变叠加） */
+  transition:
+    font-size .52s var(--ease-out),
+    color .42s var(--ease-soft),
+    opacity .42s var(--ease-soft),
+    transform .52s var(--ease-out);
 }
-.lyric-line.ghost {
-  visibility: hidden; /* 保留占位，当前行永远居中不漂移 */
+/* 档位按「距当前行的行数」：cur / near(1) / far2 / far3 可见，更远淡出 */
+.lyric-line.near { font-size: calc(var(--u) * 1.5625); opacity: .72; } /* 30px @1920 */
+.lyric-line.far2 { font-size: calc(var(--u) * 1.25); opacity: .42; }   /* 24px */
+.lyric-line.far3 { font-size: calc(var(--u) * .9896); opacity: .26; }  /* 19px */
+.lyric-line.cur {
+  color: var(--red);
+  font-size: calc(var(--u) * 2.7083); /* 52px @1920 */
+  -webkit-text-stroke: 1.2px var(--red); /* 描边替代字重：可插值渐入，且不触发字形跳变 */
+  opacity: 1;
+  text-shadow: 0 8px 28px rgba(200, 64, 44, .12);
 }
-.lyric-main { line-height: 1.25; }
 /* 翻译行：随所在行档位缩放（激活行 > 未激活行），激活行深鎏金、未激活深墨色 */
 .lyric-line .lyric-trans {
   color: var(--ink-3);
+  line-height: calc(var(--u) * 1.9); /* 36px：同样用固定值，不随字号变 */
   opacity: .92;
-  line-height: 1.25;
   -webkit-text-stroke-width: 0; /* 描边是继承属性，翻译行必须归零，否则被 cur 行的红描边污染 */
 }
 .lyric-line.cur .lyric-trans {
@@ -138,28 +223,9 @@ body {
   color: var(--gold-deep);
   opacity: .95;
 }
-.lyric-line.slot1 .lyric-trans { font-size: calc(var(--u) * 1.1979); } /* 23px */
-.lyric-line.slot2 .lyric-trans { font-size: calc(var(--u) * .9375); } /* 18px */
-.lyric-line.slot3 .lyric-trans { font-size: calc(var(--u) * .7813); } /* 15px */
-/* 切句过渡：旧行缩小变色 → 整体上移 → 新行放大，两两错开 0.1s */
-.lyric-stage.lyric-shift {
-  animation: lyricShiftUp .35s var(--ease);
-}
-@keyframes lyricShiftUp {
-  from { transform: translateY(var(--shift-y, 60px)); }
-  to { transform: translateY(0); }
-}
-.lyric-line.cur {
-  color: var(--red);
-  font-size: calc(var(--u) * 2.7083); /* 52px @1920 */
-  -webkit-text-stroke: 1.2px var(--red); /* 描边替代字重：可插值渐入，且不触发字形跳变 */
-  gap: .18em; /* 激活歌词与激活翻译挨近 */
-  margin-block: calc(var(--u) * .7813); /* 15px：激活行整体与上下未激活行拉开距离 */
-  transform: scale(1.06);
-}
-.lyric-line.slot1 { font-size: calc(var(--u) * 1.5625); opacity: .75; } /* 30px */
-.lyric-line.slot2 { font-size: calc(var(--u) * 1.25); opacity: .45; } /* 24px */
-.lyric-line.slot3 { font-size: calc(var(--u) * .9896); opacity: .28; } /* 19px */
+.lyric-line.near .lyric-trans { font-size: calc(var(--u) * 1.1979); } /* 23px */
+.lyric-line.far2 .lyric-trans { font-size: calc(var(--u) * .9375); }   /* 18px */
+.lyric-line.far3 .lyric-trans { font-size: calc(var(--u) * .7813); }   /* 15px */
 .lyric-scroll {
   flex: 1;
   min-width: 0;
@@ -189,6 +255,7 @@ body {
   overflow: hidden;
 }
 .bar-fill {
+  position: relative;
   height: 100%;
   width: 100%;
   background: linear-gradient(90deg, var(--gold), var(--red));
@@ -196,6 +263,22 @@ body {
   transform: scaleX(0);
   transform-origin: left;
   transition: transform .5s linear; /* 进度平滑滚动（seek 跳变也顺滑过渡） */
+  overflow: hidden;
+}
+.screen.playing .bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 250, 236, .55) 48%, transparent 76%);
+  transform: translateX(-110%);
+  animation: barShimmer 4.2s var(--ease-soft) infinite;
+}
+@keyframes barShimmer {
+  0%, 58% { transform: translateX(-110%); }
+  82%, 100% { transform: translateX(110%); }
+}
+.screen-enter .song-foot {
+  animation: softRise .56s .16s var(--ease-out) both;
 }
 .t {
   font-size: calc(var(--u) * .6771); /* 13px */
@@ -204,18 +287,231 @@ body {
 }
 
 /* ---------- 待命屏 ---------- */
+.idle-inner {
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+}
+.idle-inner::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: calc(var(--u) * 31);
+  aspect-ratio: 1;
+  border: 1px solid rgba(201, 162, 39, .2);
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(.92);
+  opacity: 0;
+  animation: idleHalo 8s 1.1s ease-in-out infinite alternate;
+  pointer-events: none;
+  z-index: -1;
+}
+.idle-inner::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: calc(var(--u) * 21);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(243, 232, 200, .35), transparent 68%);
+  filter: blur(calc(var(--u) * 1.2));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: -1;
+}
+@keyframes idleHalo {
+  from { opacity: .38; transform: translate(-50%, -50%) scale(.92); }
+  to { opacity: .8; transform: translate(-50%, -50%) scale(1.05); }
+}
 .idle-title {
+  position: relative;
+  display: inline-block;
   font-family: var(--serif);
   font-size: calc(var(--u) * 8.3333); /* 160px @1920 */
   color: var(--red);
   letter-spacing: .1em;
-  animation: fadeUp 1s var(--ease);
+  text-shadow: 0 14px 44px rgba(200, 64, 44, .1);
+  animation: idleTitleIn 1.05s var(--ease-out) both;
+}
+.idle-title::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * -1.15);
+  width: 42%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  transform: translateX(-50%) scaleX(0);
+  transform-origin: center;
+  animation: idleLineIn 1.1s .55s var(--ease-out) both;
+}
+@keyframes idleTitleIn {
+  from { opacity: 0; transform: translateY(calc(var(--u) * 1.2)); letter-spacing: .18em; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes idleLineIn {
+  to { transform: translateX(-50%) scaleX(1); }
 }
 .idle-sub {
+  position: relative;
   margin-top: calc(var(--u) * 1.6875); /* 3vh */
   color: var(--ink-2);
   font-size: calc(var(--u) * 1.25); /* 24px */
   letter-spacing: .4em;
+  animation: idleSubIn .72s .28s var(--ease-out) both;
+}
+.idle-sub::before, .idle-sub::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: calc(var(--u) * 5);
+  height: 1px;
+}
+.idle-sub::before { right: calc(100% + calc(var(--u) * 1.5)); background: linear-gradient(90deg, transparent, var(--gold)); }
+.idle-sub::after { left: calc(100% + calc(var(--u) * 1.5)); background: linear-gradient(90deg, var(--gold), transparent); }
+@keyframes idleSubIn {
+  from { opacity: 0; transform: translateY(calc(var(--u) * .5)); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 现场抽签 ---------- */
+.lottery-stage {
+  position: relative;
+  isolation: isolate;
+  width: min(86vw, calc(var(--u) * 62));
+  text-align: center;
+}
+.lottery-stage::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--u) * 48);
+  aspect-ratio: 1;
+  border: 1px solid rgba(201, 162, 39, .24);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(243, 232, 200, .34), transparent 66%);
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  pointer-events: none;
+}
+.lottery-kicker {
+  font-family: var(--serif);
+  font-size: calc(var(--u) * 1.35);
+  color: var(--gold-deep);
+  letter-spacing: .42em;
+  text-indent: .42em;
+}
+.lottery-name {
+  margin-top: calc(var(--u) * 2);
+  font-family: var(--serif);
+  font-size: calc(var(--u) * 9.375); /* 180px @1920 */
+  font-weight: 600;
+  line-height: 1.14;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-shadow: 0 16px 54px rgba(74, 60, 40, .09);
+  transition: color var(--dur-normal) var(--ease-soft), text-shadow var(--dur-normal) var(--ease-soft);
+}
+.lottery-note {
+  margin-top: calc(var(--u) * 2.2);
+  font-size: calc(var(--u) * 1.25);
+  color: var(--ink-2);
+  letter-spacing: .18em;
+}
+.lottery-stage.rolling .lottery-name {
+  color: var(--gold-deep);
+  animation: lotteryRoll .36s ease-in-out infinite alternate;
+}
+@keyframes lotteryRoll {
+  from { opacity: .76; transform: translateY(calc(var(--u) * -.12)) scale(.992); }
+  to { opacity: 1; transform: translateY(calc(var(--u) * .12)) scale(1.006); }
+}
+.lottery-stage.revealed::before {
+  border-color: rgba(200, 64, 44, .3);
+  background: radial-gradient(circle, rgba(243, 232, 200, .66), rgba(200, 64, 44, .07) 45%, transparent 68%);
+  animation: lotteryHalo 2.4s var(--ease-out) infinite alternate;
+}
+.lottery-stage.revealed .lottery-name {
+  color: var(--red);
+  text-shadow: 0 18px 60px rgba(200, 64, 44, .16);
+  animation: lotteryWin .78s var(--spring-soft) both;
+}
+.lottery-stage.revealed .lottery-kicker,
+.lottery-stage.revealed .lottery-note {
+  animation: softRise .58s .16s var(--ease-out) both;
+}
+@keyframes lotteryWin {
+  from { opacity: 0; transform: translateY(calc(var(--u) * 1.2)) scale(.93); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lotteryHalo {
+  from { transform: translate(-50%, -50%) scale(.94); opacity: .7; }
+  to { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
+}
+
+/* ---------- 倒计时悬浮层 ---------- */
+.timer-overlay {
+  position: fixed;
+  top: calc(var(--u) * 2.1);
+  right: calc(var(--u) * 2.1);
+  z-index: 30;
+  min-width: calc(var(--u) * 11.5);
+  padding: calc(var(--u) * .9) calc(var(--u) * 1.25) calc(var(--u) * .72);
+  text-align: right;
+  border: 1px solid rgba(201, 162, 39, .32);
+  border-radius: calc(var(--u) * .72);
+  background: rgba(255, 253, 248, .78);
+  box-shadow: 0 12px 38px rgba(74, 60, 40, .1);
+  backdrop-filter: blur(14px) saturate(1.06);
+  pointer-events: none;
+  transition: border-color var(--dur-normal) var(--ease-soft), box-shadow var(--dur-normal) var(--ease-soft);
+}
+.timer-label {
+  color: var(--gold-deep);
+  font-size: calc(var(--u) * .72);
+  letter-spacing: .2em;
+  text-indent: .2em;
+}
+.timer-digits {
+  margin-top: calc(var(--u) * .18);
+  font-family: "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
+  font-size: calc(var(--u) * 4.25); /* 81.6px @1920 */
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  transition: color var(--dur-normal) var(--ease-soft);
+}
+.timer-overlay.paused { opacity: .72; }
+.timer-overlay.urgent {
+  border-color: rgba(200, 64, 44, .58);
+  box-shadow: 0 14px 48px rgba(200, 64, 44, .2);
+  animation: timerPulse 1s ease-in-out infinite;
+}
+.timer-overlay.urgent .timer-label,
+.timer-overlay.urgent .timer-digits { color: var(--red); }
+.timer-overlay.ended {
+  min-width: calc(var(--u) * 15);
+  animation: timerEnded 1.25s var(--spring-soft) infinite alternate;
+}
+@keyframes timerPulse {
+  50% { transform: scale(1.025); box-shadow: 0 16px 56px rgba(200, 64, 44, .26); }
+}
+@keyframes timerEnded {
+  from { transform: scale(1); }
+  to { transform: scale(1.045); }
+}
+
+/* ---------- 现场熄屏 ---------- */
+#blackout {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #080706;
 }
 
 /* ---------- 幻灯片版式 ---------- */
@@ -237,18 +533,18 @@ body {
 }
 /* 幻灯片内容切换：旧根滑出移除，新根弹性进入（buildSlide 附加类） */
 .tmpl.slide-in {
-  animation: slideIn .5s var(--spring) both;
+  animation: slideIn .56s var(--ease-out) both;
 }
 .tmpl.slide-out {
-  animation: slideOut .28s var(--ease) both;
+  animation: slideOut .3s var(--ease-soft) both;
   pointer-events: none;
 }
 @keyframes slideIn {
-  from { opacity: 0; transform: translateY(calc(var(--u) * 1.4583)) scale(.965); } /* 28px */
+  from { opacity: 0; transform: translateY(calc(var(--u) * 1.45)) scale(.972); } /* 28px */
   to { opacity: 1; transform: none; }
 }
 @keyframes slideOut {
-  to { opacity: 0; transform: translateY(calc(var(--u) * -.9375)) scale(.98); } /* -18px */
+  to { opacity: 0; transform: translateY(calc(var(--u) * -.8)) scale(.985); }
 }
 
 .tmpl-welcome .w-title {
@@ -258,7 +554,7 @@ body {
   font-weight: 700;
   letter-spacing: .12em;
   text-indent: .12em;
-  animation: fadeUp .8s var(--ease);
+  animation: fadeUp .82s var(--ease-out) both;
 }
 .tmpl-welcome .w-sub {
   margin-top: calc(var(--u) * 1.6875); /* 3vh */
@@ -268,6 +564,7 @@ body {
   text-indent: .3em;
   white-space: pre-wrap;
   text-align: center;
+  animation: softRise .65s .14s var(--ease-out) both;
 }
 .tmpl-welcome .w-date {
   margin-top: calc(var(--u) * 3.375); /* 6vh */
@@ -277,6 +574,7 @@ body {
   color: var(--ink-2);
   font-size: calc(var(--u) * 1.3542); /* 26px */
   letter-spacing: .2em;
+  animation: softRise .6s .24s var(--ease-out) both;
 }
 .tmpl-welcome .w-date::before, .tmpl-welcome .w-date::after {
   content: "";
@@ -291,6 +589,7 @@ body {
   font-size: calc(var(--u) * 3.6458); /* 70px @1920 */
   color: var(--red);
   letter-spacing: .2em;
+  animation: softRise .56s .04s var(--ease-out) both;
 }
 .tmpl-speech .s-body {
   margin-top: calc(var(--u) * 3.375); /* 6vh */
@@ -302,6 +601,7 @@ body {
   text-align: justify;
   white-space: pre-wrap;
   color: var(--ink);
+  animation: softRise .68s .12s var(--ease-out) both;
 }
 
 /* 文本包裹层：引号相对文本块浮动（左上/右下），文字与引号之间留出空隙（padding 以引号字号为基准） */
@@ -320,6 +620,7 @@ body {
   font-weight: 400;
   line-height: 1;
   z-index: 0;
+  animation: quoteMarkIn .7s .12s var(--ease-out) both;
 }
 .tmpl-quote .q-mark { top: 0; left: 0; }   /* 左引号：文字左上方空隙内 */
 .tmpl-quote .q-mark-r { bottom: 0; right: 0; } /* 右引号：文字右下方空隙内（CJK 引号，与「同字体同粗细） */
@@ -332,12 +633,18 @@ body {
   color: var(--ink);
   white-space: pre-wrap;
   text-align: center;
+  animation: softRise .66s .06s var(--ease-out) both;
 }
 .tmpl-quote .q-source {
   margin-top: calc(var(--u) * 2.8125); /* 5vh */
   color: var(--ink-2);
   font-size: calc(var(--u) * 1.3542); /* 26px */
   letter-spacing: .25em;
+  animation: softRise .58s .2s var(--ease-out) both;
+}
+@keyframes quoteMarkIn {
+  from { opacity: 0; transform: scale(.84); }
+  to { opacity: 1; transform: none; }
 }
 
 .tmpl-card .c-frame {
@@ -345,6 +652,7 @@ body {
   border: 1.5px solid var(--gold);
   padding: calc(var(--u) * 4.5) calc(var(--u) * 9); /* 8vh 9vw */
   text-align: center;
+  animation: cardFrameIn .66s var(--ease-out) both;
 }
 .tmpl-card .c-frame::before, .tmpl-card .c-frame::after {
   content: "";
@@ -360,6 +668,7 @@ body {
   font-size: calc(var(--u) * 5); /* 96px @1920 */
   color: var(--red);
   letter-spacing: .14em;
+  animation: softRise .58s .12s var(--ease-out) both;
 }
 .tmpl-card .c-body {
   margin-top: calc(var(--u) * 2.25); /* 4vh */
@@ -368,6 +677,11 @@ body {
   line-height: 1.9;
   color: var(--ink);
   white-space: pre-wrap;
+  animation: softRise .64s .18s var(--ease-out) both;
+}
+@keyframes cardFrameIn {
+  from { opacity: 0; transform: scale(.972); box-shadow: 0 0 0 rgba(201, 162, 39, 0); }
+  to { opacity: 1; transform: none; box-shadow: 0 16px 46px rgba(201, 162, 39, .08); }
 }
 
 .tmpl-program .p-title {
@@ -376,6 +690,7 @@ body {
   color: var(--red);
   letter-spacing: .2em;
   margin-bottom: calc(var(--u) * 2.8125); /* 5vh */
+  animation: softRise .58s .05s var(--ease-out) both;
 }
 .tmpl-program .p-list {
   width: calc(var(--u) * 46.875); /* min(76vw,900px) @1920 */
@@ -395,7 +710,12 @@ body {
   color: var(--ink);
   padding: calc(var(--u) * .5625) calc(var(--u) * 2.4); /* 1vh 2.4vw */
   border-radius: calc(var(--u) * .5208); /* 10px */
-  transition: all .45s var(--ease);
+  transition:
+    color .38s var(--ease-soft),
+    background-color .38s var(--ease-soft),
+    opacity .38s var(--ease-soft),
+    transform .46s var(--ease-out),
+    box-shadow .46s var(--ease-soft);
   white-space: pre-wrap;
   text-align: center;
 }
@@ -403,12 +723,28 @@ body {
 
 /* ---------- 时钟模板（普通大字时钟） ---------- */
 .tmpl-clock {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: calc(var(--u) * 1.8); /* 3.2vh */
   height: 100%;
+}
+.tmpl-clock::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--u) * 54);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(243, 232, 200, .54), transparent 64%);
+  filter: blur(calc(var(--u) * 1.2));
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  pointer-events: none;
 }
 .cl-time {
   font-size: calc(var(--u) * 19.125); /* min(21vw,34vh) @1920 */
@@ -420,11 +756,18 @@ body {
   font-family: "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
   letter-spacing: .05em;
   white-space: nowrap;
+  text-shadow: 0 12px 40px rgba(74, 60, 40, .07);
+  animation: clockIn .78s var(--ease-out) both;
 }
 .tmpl-clock .cl-date {
   font-size: calc(var(--u) * 1.3542); /* 26px */
   letter-spacing: .35em;
   color: var(--ink-2);
+  animation: softRise .62s .15s var(--ease-out) both;
+}
+@keyframes clockIn {
+  from { opacity: 0; transform: scale(.975); letter-spacing: .025em; }
+  to { opacity: 1; transform: none; }
 }
 .tmpl-program .p-row.current {
   color: var(--gold-deep);
@@ -432,11 +775,11 @@ body {
   transform: scale(1.12);
   background: var(--gold-soft);
   box-shadow: inset 0 0 0 1.5px rgba(201, 162, 39, .55), 0 8px 24px rgba(201, 162, 39, .22);
-  animation: pCur .55s var(--spring); /* 高亮切换：轻微弹跳 */
+  animation: pCur .56s var(--spring-soft); /* 高亮切换：轻微弹跳 */
 }
 @keyframes pCur {
   0% { transform: scale(1); }
-  55% { transform: scale(1.16); }
+  58% { transform: scale(1.135); }
   100% { transform: scale(1.12); }
 }
 
@@ -490,4 +833,9 @@ body {
   font-size: 13px;
   color: var(--ink-2);
   letter-spacing: .1em;
+}
+
+/* 实时编辑更新优先于模板入场动画：同一节点重复换字时仍保留轻弹反馈 */
+#screen-slide .txt-pop {
+  animation: txtPop .42s var(--spring-soft) both;
 }

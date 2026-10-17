@@ -30,6 +30,14 @@
 
   <section id="screen-slide" class="screen hidden"></section>
 
+  <section id="screen-lottery" class="screen hidden">
+    <div class="lottery-stage" id="lottery-stage">
+      <div class="lottery-kicker">现场抽签</div>
+      <div class="lottery-name" id="lottery-name">准备中</div>
+      <div class="lottery-note" id="lottery-note"></div>
+    </div>
+  </section>
+
   <section id="screen-idle" class="screen">
     <div class="idle-inner">
       <div class="idle-title">元旦快乐</div>
@@ -37,6 +45,13 @@
     </div>
   </section>
 </div>
+
+<div id="timer-overlay" class="timer-overlay hidden">
+  <div class="timer-label">环节倒计时</div>
+  <div class="timer-digits" id="timer-digits">05:00</div>
+</div>
+
+<div id="blackout" class="blackout hidden"></div>
 
 <div id="unlock">
   <div class="unlock-inner">

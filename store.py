@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -83,6 +84,17 @@ class Store:
         for s in self.slides:
             s.pop("versions", None)  # 版本存档已移除，清理旧数据
         self.songs: list[dict] = _load(DATA_DIR / "songs.json", [])
+        lottery = _load(DATA_DIR / "lottery.json", {"participants": [], "drawn": []})
+        if not isinstance(lottery, dict):
+            lottery = {}
+        self.lottery = {
+            "participants": self._clean_names(lottery.get("participants", [])),
+            "drawn": [],
+        }
+        known = set(self.lottery["participants"])
+        self.lottery["drawn"] = [
+            name for name in self._clean_names(lottery.get("drawn", [])) if name in known
+        ]
 
     # ---------- 版式 ----------
     def get_template(self, tid: str) -> Optional[dict]:
@@ -241,6 +253,56 @@ class Store:
             except OSError:
                 pass
         return True
+
+    # ---------- 现场抽签 ----------
+    @staticmethod
+    def _clean_names(values) -> list[str]:
+        if not isinstance(values, list):
+            return []
+        seen: set[str] = set()
+        names: list[str] = []
+        for value in values:
+            name = str(value).strip()
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+        return names
+
+    def _save_lottery(self) -> None:
+        _save(DATA_DIR / "lottery.json", self.lottery)
+
+    def get_lottery(self) -> dict:
+        drawn = set(self.lottery["drawn"])
+        return {
+            "participants": list(self.lottery["participants"]),
+            "drawn": list(self.lottery["drawn"]),
+            "remaining": [n for n in self.lottery["participants"] if n not in drawn],
+        }
+
+    def set_lottery_participants(self, values) -> dict:
+        participants = self._clean_names(values)
+        known = set(participants)
+        self.lottery = {
+            "participants": participants,
+            "drawn": [n for n in self.lottery["drawn"] if n in known],
+        }
+        self._save_lottery()
+        return self.get_lottery()
+
+    def draw_lottery(self) -> Optional[str]:
+        current = self.get_lottery()
+        candidates = current["remaining"]
+        if not candidates:
+            return None
+        winner = secrets.choice(candidates)
+        self.lottery["drawn"].append(winner)
+        self._save_lottery()
+        return winner
+
+    def reset_lottery_draws(self) -> dict:
+        self.lottery["drawn"] = []
+        self._save_lottery()
+        return self.get_lottery()
 
 
 store = Store()

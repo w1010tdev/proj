@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Optional
 
 from store import store
@@ -18,6 +19,12 @@ class ShowState:
         }
         self.slide: Optional[dict] = None
         self.highlight = -1
+        self.blackout = False
+        self.timer: dict = {
+            "status": "idle", "duration": 0, "remaining": 0,
+            "endsAt": None,
+        }
+        self.lottery: dict = {"status": "idle", "pool": [], "winner": None}
         self.seq = 0
 
     def bump(self) -> int:
@@ -37,8 +44,16 @@ class ShowState:
             slide = {"id": self.slide["id"], "name": self.slide["name"],
                      "templateId": self.slide["templateId"], "slots": self.slide["slots"],
                      "highlight": self.highlight}
+        now_ms = int(time.time() * 1000)
+        timer = dict(self.timer)
+        if timer["status"] == "running" and timer["endsAt"]:
+            timer["remaining"] = max(0.0, (timer["endsAt"] - now_ms) / 1000)
+        timer["now"] = now_ms
+        lottery = dict(self.lottery)
+        lottery["pool"] = list(self.lottery["pool"])
         return {"seq": self.seq, "mode": self.mode, "song": song,
-                "slide": slide}
+                "slide": slide, "blackout": self.blackout,
+                "timer": timer, "lottery": lottery}
 
 
 class Hub:

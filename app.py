@@ -1,7 +1,9 @@
 """元旦班会展示系统 — FastAPI 入口。"""
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -9,7 +11,7 @@ from fastapi import (FastAPI, Form, HTTPException, UploadFile, WebSocket,
                      WebSocketDisconnect)
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from state import emit, hub, state
 from store import MEDIA_DIR, MEDIA_ROOT, store
@@ -42,6 +44,10 @@ class SlideIn(BaseModel):
 class SlidePatch(BaseModel):
     name: Optional[str] = None
     slots: Optional[dict] = None
+
+
+class LotteryIn(BaseModel):
+    participants: list[str] = Field(default_factory=list)
 
 
 # ---------- 页面 ----------
@@ -175,7 +181,84 @@ async def api_delete_song(sid: str):
     return {"ok": True}
 
 
+@app.get("/api/lottery")
+async def api_lottery():
+    return store.get_lottery()
+
+
+@app.put("/api/lottery")
+async def api_update_lottery(body: LotteryIn):
+    return store.set_lottery_participants(body.participants)
+
+
+@app.post("/api/lottery/reset")
+async def api_reset_lottery():
+    return store.reset_lottery_draws()
+
+
 # ---------- WebSocket ----------
+timer_task: Optional[asyncio.Task] = None
+
+
+def clear_song_slot() -> None:
+    state.song = {"id": None, "file": "", "title": "", "artist": "",
+                  "status": "stopped", "position": 0.0, "duration": 0.0,
+                  "volume": state.song["volume"]}
+
+
+def stop_lottery() -> None:
+    state.lottery = {"status": "idle", "pool": [], "winner": None}
+
+
+def activate_slide(slide: dict) -> None:
+    state.slide = dict(slide)
+    state.highlight = slide.get("highlight", -1)
+    state.mode = "slide"
+    stop_lottery()
+    clear_song_slot()
+    state.bump()
+
+
+def move_slide(step: int) -> Optional[dict]:
+    slides = store.slides
+    if not slides:
+        return None
+    current_id = state.slide.get("id") if state.mode == "slide" and state.slide else None
+    idx = next((i for i, s in enumerate(slides) if s["id"] == current_id), None)
+    if idx is None:
+        idx = 0 if step > 0 else len(slides) - 1
+    else:
+        idx = (idx + step) % len(slides)
+    return slides[idx]
+
+
+def cancel_timer_task() -> None:
+    global timer_task
+    if timer_task and not timer_task.done():
+        timer_task.cancel()
+    timer_task = None
+
+
+async def finish_timer() -> None:
+    try:
+        while state.timer["status"] == "running" and state.timer["endsAt"]:
+            remaining = (state.timer["endsAt"] - time.time() * 1000) / 1000
+            if remaining <= 0:
+                state.timer.update(status="ended", remaining=0, endsAt=None)
+                state.bump()
+                await emit("timer")
+                return
+            await asyncio.sleep(remaining)
+    except asyncio.CancelledError:
+        pass
+
+
+def start_timer_task() -> None:
+    global timer_task
+    cancel_timer_task()
+    timer_task = asyncio.create_task(finish_timer())
+
+
 async def handle(msg: dict) -> None:
     t = msg.get("type")
 
@@ -184,6 +267,7 @@ async def handle(msg: dict) -> None:
         if not song:
             return
         state.mode = "song"
+        stop_lottery()
         state.song.update(id=song["id"], file=song["file"], title=song["title"],
                           artist=song["artist"], status="loaded", position=0.0, duration=0.0)
         state.bump()
@@ -220,15 +304,7 @@ async def handle(msg: dict) -> None:
         slide = store.get_slide(msg.get("slideId") or "")
         if not slide:
             return
-        state.slide = dict(slide)
-        state.highlight = slide.get("highlight", -1)  # 切回时恢复该幻灯片持久化的高亮
-        state.mode = "slide"
-        # 上屏幻灯片：歌曲退出槽位（大屏已切到幻灯片，音乐不再占位）
-        if state.song["id"]:
-            state.song = {"id": None, "file": "", "title": "", "artist": "",
-                          "status": "stopped", "position": 0.0, "duration": 0.0,
-                          "volume": state.song["volume"]}
-        state.bump()
+        activate_slide(slide)
         await emit("apply")
 
     elif t == "slide.update":
@@ -263,6 +339,107 @@ async def handle(msg: dict) -> None:
         store.update_slide(state.slide["id"], highlight=state.highlight)
         state.bump()
         await emit("highlight")
+
+    elif t == "stage.prev" or t == "stage.next":
+        slide = move_slide(-1 if t == "stage.prev" else 1)
+        if not slide:
+            return
+        activate_slide(slide)
+        await emit("apply")
+
+    elif t == "stage.standby":
+        state.mode = "idle"
+        state.slide = None
+        state.highlight = -1
+        stop_lottery()
+        clear_song_slot()
+        state.bump()
+        await emit("standby")
+
+    elif t == "stage.blackout":
+        state.blackout = bool(msg.get("on"))
+        state.bump()
+        await emit("blackout")
+
+    elif t == "lottery.start":
+        current = store.get_lottery()
+        if not current["remaining"]:
+            return
+        state.mode = "lottery"
+        state.slide = None
+        state.highlight = -1
+        state.lottery = {
+            "status": "rolling",
+            "pool": current["remaining"],
+            "winner": None,
+        }
+        clear_song_slot()
+        state.bump()
+        await emit("lottery")
+
+    elif t == "lottery.stop":
+        if state.mode != "lottery" or state.lottery["status"] != "rolling":
+            return
+        winner = store.draw_lottery()
+        if not winner:
+            state.lottery = {"status": "idle", "pool": [], "winner": None}
+            state.bump()
+            await emit("lottery")
+            return
+        state.lottery["status"] = "winner"
+        state.lottery["winner"] = winner
+        state.bump()
+        await emit("lottery")
+
+    elif t == "lottery.close":
+        if state.mode != "lottery":
+            return
+        state.mode = "idle"
+        state.slide = None
+        state.highlight = -1
+        stop_lottery()
+        state.bump()
+        await emit("lottery")
+
+    elif t == "timer.set":
+        duration = max(1.0, min(86400.0, float(msg.get("duration", 300.0))))
+        cancel_timer_task()
+        state.timer = {"status": "idle", "duration": duration,
+                       "remaining": duration, "endsAt": None}
+        state.bump()
+        await emit("timer")
+
+    elif t == "timer.start":
+        requested = msg.get("duration")
+        if isinstance(requested, (int, float)) and requested > 0:
+            duration = max(1.0, min(86400.0, float(requested)))
+            state.timer["duration"] = duration
+            remaining = duration
+        elif state.timer["status"] == "paused" and state.timer["remaining"] > 0:
+            remaining = state.timer["remaining"]
+        else:
+            remaining = state.timer["duration"] or 300.0
+        now_ms = state.snapshot()["timer"]["now"]
+        state.timer.update(status="running", remaining=remaining,
+                           endsAt=now_ms + remaining * 1000)
+        state.bump()
+        start_timer_task()
+        await emit("timer")
+
+    elif t == "timer.pause":
+        if state.timer["status"] != "running":
+            return
+        cancel_timer_task()
+        remaining = state.snapshot()["timer"]["remaining"]
+        state.timer.update(status="paused", remaining=remaining, endsAt=None)
+        state.bump()
+        await emit("timer")
+
+    elif t == "timer.reset":
+        cancel_timer_task()
+        state.timer.update(status="idle", remaining=state.timer["duration"], endsAt=None)
+        state.bump()
+        await emit("timer")
 
     elif t == "song.progress":
         if msg.get("seq", -1) < state.seq:

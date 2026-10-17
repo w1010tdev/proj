@@ -4,8 +4,8 @@
 
 ## Project Overview
 
-- 管理台（`static/admin.html` + `admin.js`）：歌曲库、幻灯片库管理、播放控制、幻灯片编辑器。
-- 大屏（`static/display.html` + `display.js`）：只渲染状态；本地播放音频 + LRC 歌词滚动；渲染 6 种幻灯片模板；锁屏。
+- 管理台（`static/admin.html` + `admin.js`）：歌曲库、幻灯片库管理、播放控制、幻灯片编辑器、现场导演台、倒计时、抽签与彩排预览。
+- 大屏（`static/display.html` + `display.js`）：只渲染状态；本地播放音频 + LRC 歌词滚动；渲染 6 种幻灯片模板、倒计时、抽签结果和熄屏遮罩。
 - 后端：REST（内容 CRUD + 上传）+ WebSocket（运行时控制与状态广播）。
 - 运行时状态不持久化；内容（幻灯片/歌曲/版式）变更即写盘 `data/*.json`，媒体落盘 `media/`。
 
@@ -16,16 +16,18 @@ admin (REST: CRUD/upload)  ──►  FastAPI app.py ──►  store.py（data/
 admin (WS: 控制消息)       ──►  state.py ShowState（内存唯一事实源）──► Hub.broadcast
 display (WS: 只收)         ◄──  {type:"state", reason, state} 全量快照
 display (WS: song.progress)──►  回传播放进度（500ms 轮询）
+admin preview iframe      ◄──  postMessage（本地彩排，不进入 ShowState）
 ```
 
 - **状态流**：每次变更 → 就地改 `ShowState` → `bump()`（seq++）→ `emit(reason)` 广播**全量**快照给 admin+display。REST `/api/state` 是纯拉取，不广播。
-- **模式互斥**：`song.select` 置 `mode="song"`；`slide.apply` 置 `mode="slide"` 且**清空歌曲**（上幻灯片即停音乐）、并从 store 恢复该幻灯片持久化的 `highlight`。`slide.update`/`slide.highlight` 只改已上屏幻灯片，不改 mode。
+- **模式互斥**：`song.select` 置 `mode="song"`；`slide.apply` 置 `mode="slide"` 且**清空歌曲**、并恢复该幻灯片持久化的 `highlight`；`stage.standby` 置 `mode="idle"` 并清空画面/歌曲；`lottery.start` 置 `mode="lottery"`。`stage.blackout` 只切换独立黑屏遮罩，不改变底层 mode。
 - **WS 协议**（`app.py handle()`）：
   - 客户端首条必须 `{"type":"hello","role":"admin"|"display"}`，默认 display；服务端回 `{"type":"state","reason":"restore","state":…}`。
-  - 客户端→服务端：`song.select{id}`、`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}(0..1)`、`slide.apply{slideId}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`（仅 program 模板生效，clamp 到 `len(programs)-1`，持久化）、`song.progress{seq,position,duration,ended?}`（seq 旧于 `state.seq` 则忽略；ended→停止并广播）、`song.error`。
-  - 服务端→客户端：`state`（reason: restore|select|play|pause|seek|volume|apply|update|highlight|ended|error）+ `progress`/`ended`（仅 song.progress 后）。
+  - 客户端→服务端：`song.select{id}`、`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}(0..1)`、`slide.apply{slideId}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`、`stage.prev`、`stage.next`、`stage.standby`、`stage.blackout{on}`、`timer.set{duration}`、`timer.start{duration?}`、`timer.pause`、`timer.reset`、`lottery.start`、`lottery.stop`、`lottery.close`、`song.progress{...}`、`song.error`。
+  - 服务端→客户端：`state`（reason: restore|select|play|pause|seek|volume|apply|update|highlight|standby|blackout|timer|lottery|ended|error）+ `progress`/`ended`。
   - 未知 type / 未知 id / 非法转换：**静默忽略**（无错误回复）；REST 则抛短中文 `HTTPException`。
-- 视图模型（snapshot）：`{seq, mode:"song"|"slide", song:{id,file,title,artist,status,position,duration,volume}, slide:{id,name,templateId,slots,highlight}}`。**注意：snapshot 的 `highlight` 来自 `state.highlight`，store 里的 slide 另有持久化副本**。
+- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"lottery"|"idle", blackout, timer:{status,duration,remaining,endsAt,now}, lottery:{status,pool,winner}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。**snapshot 的 `highlight` 来自 `state.highlight`，store 里的 slide 另有持久化副本**。
+- 抽签名单和已抽记录在 `data/lottery.json`；`PUT /api/lottery` 更新名单，`POST /api/lottery/reset` 清空已抽记录。
 
 ## Key Directories
 
@@ -34,7 +36,7 @@ display (WS: song.progress)──►  回传播放进度（500ms 轮询）
 | `app.py` | FastAPI 入口：REST 路由、WS handler、静态挂载、启动日志 |
 | `state.py` | `ShowState`（内存事实源）+ `Hub`（WS 连接/定向广播）+ `emit()` |
 | `store.py` | `Store`：JSON 读写、id 生成（`{prefix}_{uuid hex10}`）、上传落盘、内置版式 |
-| `data/` | `slides.json`、`songs.json`、`templates.json`（版式只读，启动缺失时写入默认） |
+| `data/` | `slides.json`、`songs.json`、`templates.json`（版式只读）、`lottery.json`（抽签名单与已抽记录） |
 | `media/` | `songs/`、`covers/`、`lrcs/`，文件名 = 歌曲 id + 扩展名 |
 | `static/` | `admin.html`/`display.html` + `css/`（base/admin/display）+ `js/`（admin/display/ws） |
 
@@ -72,7 +74,7 @@ python -m py_compile app.py state.py store.py
 - `app.py` — 全部 REST 路由 + WS `handle()`（消息协议权威定义）。
 - `state.py` — `ShowState`（字段/默认值）、`snapshot()`、`Hub.broadcast`、`emit()`。
 - `store.py` — `Store` 方法（`create_slide(template_id,name,slots)`、`update_slide(sid,name,slots,highlight)`、`duplicate_slide`、`add_song`、歌词增删）、`new_id(prefix)`、默认版式定义（6 模板）。
-- `static/js/admin.js` — 控制台全部逻辑（约 660 行）。
+- `static/js/admin.js` — 控制台全部逻辑（含导演台、计时器、抽签和彩排消息桥）。
 - `static/js/display.js` — 大屏渲染：`RENDERERS`（welcome/speech/quote/card/program/clock，各 `build(slots)→{root,els}`；clock 无槽位）、音频播放、锁屏、进度回传。
 - `static/css/base.css` — 设计 token（见下），admin/display 共用。
 
@@ -96,4 +98,6 @@ python -m py_compile app.py state.py store.py
   - JSON 写盘非原子（`write_text` 直写），崩溃可能损坏；`_load` 失败降级默认值。
   - `app.on_event("startup")` 在新版 FastAPI 已弃用。
   - 幻灯片编辑器**不随 state 重建**（防焦点丢失），仅 `updateEditorState` 刷新徽标/按钮。
+  - `/display?preview=1` **不连接 WS**，由管理台通过 `postMessage` 推送单张幻灯片；不要把预演页接回广播通道。
+  - 计时后台任务为 `app.py` 模块级 `timer_task`，开始、暂停、复位必须先取消旧任务，避免重复结束广播。
   - 幻灯片数据是用户真机正在编辑的（`data/slides.json`），测试改动必须还原。

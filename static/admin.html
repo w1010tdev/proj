@@ -13,20 +13,32 @@
     <span class="brand-mark">元</span>
     <span class="brand-name">元旦班会 · 展示控制台</span>
   </div>
+  <div class="cue-state">
+    <span class="cue-state-dot"></span>
+    <span id="stage-status">待命</span>
+  </div>
+  <div class="direction-controls">
+    <button id="stage-prev" class="btn btn-ghost btn-sm" title="上一张幻灯片（Alt + ←）">← 上一屏</button>
+    <button id="stage-standby" class="btn btn-ghost btn-sm" title="回到待命屏（Esc）">待命</button>
+    <button id="stage-next" class="btn btn-ghost btn-sm" title="下一张幻灯片（Alt + →）">下一屏 →</button>
+    <button id="stage-blackout" class="btn btn-ghost btn-sm cue-black" title="快速熄屏 / 恢复（Alt + B）">熄屏</button>
+  </div>
   <div class="top-right">
     <span class="conn" id="conn">连接中…</span>
   </div>
 </header>
 
 <nav class="tabs">
+  <span class="tab-glider" aria-hidden="true"></span>
   <button class="tab active" data-tab="song">音乐</button>
   <button class="tab" data-tab="slide">幻灯片</button>
+  <button class="tab" data-tab="live">现场</button>
 </nav>
 
 <main>
   <!-- ================= 音乐 ================= -->
   <section id="tab-song" class="tab-panel active">
-    <div class="card player">
+    <div class="card player" id="player">
       <div class="player-info">
         <div class="now-badge">当前曲目</div>
         <div class="now-title" id="now-title">未选择</div>
@@ -83,6 +95,85 @@
         </div>
         <div id="editor" class="editor empty">
           <p class="empty-hint">点击左侧幻灯片开始编辑（不会改变大屏）；编辑好后点「装填」。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 现场 ================= -->
+  <section id="tab-live" class="tab-panel">
+    <div class="live-layout">
+      <div class="live-stack">
+        <div class="card timer-card">
+          <div class="card-head">
+            <div>
+              <h2>环节计时</h2>
+              <p class="hint">大屏右上角显示，最后 10 秒强化提醒</p>
+            </div>
+            <span id="timer-status" class="badge off">未开始</span>
+          </div>
+          <div class="timer-clock" id="timer-clock">05:00</div>
+          <div class="timer-presets">
+            <button class="btn btn-ghost btn-sm" data-duration="60">1 分钟</button>
+            <button class="btn btn-ghost btn-sm" data-duration="180">3 分钟</button>
+            <button class="btn btn-ghost btn-sm" data-duration="300">5 分钟</button>
+            <button class="btn btn-ghost btn-sm" data-duration="600">10 分钟</button>
+          </div>
+          <div class="timer-controls">
+            <label class="timer-custom">
+              <span>时长</span>
+              <input id="timer-duration" class="input" type="number" min="1" max="86400" value="300">
+              <span>秒</span>
+            </label>
+            <button id="timer-set" class="btn btn-ghost btn-sm">设为</button>
+            <button id="timer-start" class="btn btn-red btn-sm">开始</button>
+            <button id="timer-pause" class="btn btn-ghost btn-sm">暂停</button>
+            <button id="timer-reset" class="btn btn-ghost btn-sm">复位</button>
+          </div>
+          <p class="hint live-shortcuts">快捷键：Alt + ← / → 切页 · Esc 待命 · Alt + B 熄屏</p>
+        </div>
+
+        <div class="card lottery-card">
+          <div class="card-head">
+            <div>
+              <h2>随机抽签</h2>
+              <p class="hint">每行一个名字，已抽中的人不会重复出现</p>
+            </div>
+            <span id="lottery-count" class="badge off">0 人待抽</span>
+          </div>
+          <textarea id="lottery-names" class="input lottery-input" rows="6"
+                    placeholder="每行一个名字或节目&#10;例如：&#10;张三&#10;李四&#10;开场舞"></textarea>
+          <div class="lottery-meta">
+            <span id="lottery-remaining">待抽 0 人</span>
+            <span id="lottery-last">最近：—</span>
+          </div>
+          <div class="lottery-actions">
+            <button id="lottery-save" class="btn btn-ghost btn-sm">保存名单</button>
+            <button id="lottery-reset" class="btn btn-ghost btn-sm danger">清空抽取记录</button>
+            <button id="lottery-draw" class="btn btn-red lottery-draw">开始抽取</button>
+            <button id="lottery-close" class="btn btn-ghost btn-sm">退出抽签</button>
+          </div>
+          <p id="lottery-msg" class="form-msg"></p>
+        </div>
+      </div>
+
+      <div class="card preview-card">
+        <div class="card-head">
+          <div>
+            <h2>彩排预演</h2>
+            <p class="hint">这里只在本机预览，不会改变大屏画面</p>
+          </div>
+          <span class="badge off">预演</span>
+        </div>
+        <div class="preview-picker">
+          <select id="preview-slide" class="input" aria-label="选择预演幻灯片"></select>
+        </div>
+        <div class="preview-frame">
+          <iframe id="preview-frame" src="/display?preview=1" title="幻灯片彩排预演" tabindex="-1"></iframe>
+        </div>
+        <div class="preview-actions">
+          <button id="preview-refresh" class="btn btn-ghost btn-sm">刷新预演</button>
+          <button id="preview-apply" class="btn btn-red">推送此页</button>
         </div>
       </div>
     </div>
