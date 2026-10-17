@@ -560,7 +560,9 @@ function patchSlide(s) {
   for (const [k, v] of Object.entries(s.slide.slots)) {
     const target = slideEls[k];
     if (target) {
-      target.textContent = v ?? "";
+      const text = v ?? "";
+      if (target.textContent === String(text)) continue;
+      target.textContent = text;
       target.classList.remove("txt-pop");
       void target.offsetWidth;
       target.classList.add("txt-pop"); // 实时编辑上屏：文字弹入
@@ -639,7 +641,10 @@ function onState(reason, s) {
   screens.song.classList.toggle("has-song", !!s.song.id);
 
   // 音频（与画面模式无关，幻灯片下可继续播放背景音乐）
-  if (reason === "restore" || reason === "select") {
+  const songIdentity = s.song.id || null;
+  const songNeedsSync = reason === "restore" || reason === "select"
+    || reason === "playlist" || songIdentity !== loadedSongId;
+  if (songNeedsSync) {
     if (s.song.id) {
       songTitle.textContent = s.song.title || "";
       songArtist.textContent = s.song.artist || "";

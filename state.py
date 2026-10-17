@@ -25,6 +25,10 @@ class ShowState:
             "endsAt": None,
         }
         self.lottery: dict = {"status": "idle", "pool": [], "winner": None}
+        self.playlist: dict = {
+            "activeId": None, "running": False,
+            "auto": store.get_playlist()["auto"],
+        }
         self.seq = 0
 
     def bump(self) -> int:
@@ -51,9 +55,22 @@ class ShowState:
         timer["now"] = now_ms
         lottery = dict(self.lottery)
         lottery["pool"] = list(self.lottery["pool"])
+        playlist_data = store.get_playlist()
+        active_id = self.playlist["activeId"]
+        active_index = next(
+            (i for i, item in enumerate(playlist_data["items"]) if item["id"] == active_id),
+            -1,
+        )
+        playlist = {
+            "activeId": active_id if active_index >= 0 else None,
+            "index": active_index,
+            "total": len(playlist_data["items"]),
+            "auto": playlist_data["auto"],
+            "running": bool(self.playlist["running"] and active_index >= 0),
+        }
         return {"seq": self.seq, "mode": self.mode, "song": song,
                 "slide": slide, "blackout": self.blackout,
-                "timer": timer, "lottery": lottery}
+                "timer": timer, "lottery": lottery, "playlist": playlist}
 
 
 class Hub:

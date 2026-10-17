@@ -18,9 +18,9 @@
     <span id="stage-status">待命</span>
   </div>
   <div class="direction-controls">
-    <button id="stage-prev" class="btn btn-ghost btn-sm" title="上一张幻灯片（Alt + ←）">← 上一屏</button>
+    <button id="stage-prev" class="btn btn-ghost btn-sm" title="导播列表上一项（Alt + ←）">← 上一条</button>
     <button id="stage-standby" class="btn btn-ghost btn-sm" title="回到待命屏（Esc）">待命</button>
-    <button id="stage-next" class="btn btn-ghost btn-sm" title="下一张幻灯片（Alt + →）">下一屏 →</button>
+    <button id="stage-next" class="btn btn-ghost btn-sm" title="导播列表下一项（Alt + →）">下一条 →</button>
     <button id="stage-blackout" class="btn btn-ghost btn-sm cue-black" title="快速熄屏 / 恢复（Alt + B）">熄屏</button>
   </div>
   <div class="top-right">
@@ -32,7 +32,7 @@
   <span class="tab-glider" aria-hidden="true"></span>
   <button class="tab active" data-tab="song">音乐</button>
   <button class="tab" data-tab="slide">幻灯片</button>
-  <button class="tab" data-tab="live">现场</button>
+  <button class="tab" data-tab="live">导播</button>
 </nav>
 
 <main>
@@ -102,6 +102,35 @@
 
   <!-- ================= 现场 ================= -->
   <section id="tab-live" class="tab-panel">
+    <div class="card playlist-card">
+      <div class="card-head">
+        <div>
+          <h2>导播播放列表</h2>
+          <p class="hint">把幻灯片和音乐按演出顺序排在一起；自动模式会按停留时间或歌曲结束继续</p>
+        </div>
+        <div class="playlist-head-actions">
+          <label class="toggle" title="自动播放：幻灯片按设定停留时间推进，歌曲播完后推进">
+            <input type="checkbox" id="playlist-auto">
+            <span class="toggle-track"></span>
+            <span>自动播放</span>
+          </label>
+          <button id="playlist-start" class="btn btn-ghost btn-sm">从头开始</button>
+          <button id="playlist-clear" class="btn btn-ghost btn-sm danger">清空列表</button>
+        </div>
+      </div>
+      <div class="playlist-addbar">
+        <select id="playlist-source" class="input" aria-label="选择要加入导播列表的内容"></select>
+        <label class="playlist-duration-field" title="仅幻灯片使用">
+          <span>停留</span>
+          <input id="playlist-slide-duration" class="input" type="number" min="1" max="3600" value="10">
+          <span>秒</span>
+        </label>
+        <button id="playlist-add" class="btn btn-red btn-sm">＋ 加入导播列表</button>
+      </div>
+      <ol id="playlist-list" class="playlist-list"></ol>
+      <p id="playlist-empty" class="empty-hint">导播列表还是空的。先加入一首音乐或一张幻灯片，再按顺序播放。</p>
+    </div>
+
     <div class="live-layout">
       <div class="live-stack">
         <div class="card timer-card">
@@ -130,7 +159,7 @@
             <button id="timer-pause" class="btn btn-ghost btn-sm">暂停</button>
             <button id="timer-reset" class="btn btn-ghost btn-sm">复位</button>
           </div>
-          <p class="hint live-shortcuts">快捷键：Alt + ← / → 切页 · Esc 待命 · Alt + B 熄屏</p>
+          <p class="hint live-shortcuts">快捷键：Alt + ← / → 切换导播条目 · Esc 待命 · Alt + B 熄屏</p>
         </div>
 
         <div class="card lottery-card">
@@ -244,6 +273,8 @@
     </div>
   </div>
 </div>
+
+<div id="toast" class="toast hidden" role="status"></div>
 
 <script type="module" src="/static/js/admin.js"></script>
 </body>

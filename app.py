@@ -50,6 +50,18 @@ class LotteryIn(BaseModel):
     participants: list[str] = Field(default_factory=list)
 
 
+class PlaylistItemIn(BaseModel):
+    id: Optional[str] = None
+    type: str
+    refId: str
+    duration: Optional[float] = None
+
+
+class PlaylistIn(BaseModel):
+    items: list[PlaylistItemIn] = Field(default_factory=list)
+    auto: Optional[bool] = None
+
+
 # ---------- 页面 ----------
 @app.get("/")
 async def index():
@@ -118,6 +130,7 @@ async def api_duplicate_slide(sid: str):
 async def api_delete_slide(sid: str):
     if not store.delete_slide(sid):
         raise HTTPException(404, "幻灯片不存在")
+    sync_playlist_runtime()
     if state.slide and state.slide["id"] == sid:
         state.slide = None
         state.highlight = -1
@@ -172,6 +185,7 @@ async def api_clear_lyrics(sid: str):
 async def api_delete_song(sid: str):
     if not store.delete_song(sid):
         raise HTTPException(404, "歌曲不存在")
+    sync_playlist_runtime()
     if state.song["id"] == sid:
         state.song = {"id": None, "file": "", "title": "", "artist": "",
                       "status": "stopped", "position": 0.0, "duration": 0.0,
@@ -196,8 +210,29 @@ async def api_reset_lottery():
     return store.reset_lottery_draws()
 
 
+@app.get("/api/playlist")
+async def api_playlist():
+    return store.get_playlist()
+
+
+@app.put("/api/playlist")
+async def api_update_playlist(body: PlaylistIn):
+    try:
+        result = store.set_playlist(
+            [item.model_dump() for item in body.items],
+            auto=body.auto,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    sync_playlist_runtime()
+    state.bump()
+    await emit("playlist-config")
+    return result
+
+
 # ---------- WebSocket ----------
 timer_task: Optional[asyncio.Task] = None
+playlist_task: Optional[asyncio.Task] = None
 
 
 def clear_song_slot() -> None:
@@ -259,6 +294,108 @@ def start_timer_task() -> None:
     timer_task = asyncio.create_task(finish_timer())
 
 
+def cancel_playlist_task() -> None:
+    global playlist_task
+    if playlist_task and not playlist_task.done():
+        playlist_task.cancel()
+    playlist_task = None
+
+
+def clear_playlist_runtime() -> None:
+    cancel_playlist_task()
+    state.playlist["activeId"] = None
+    state.playlist["running"] = False
+
+
+def find_playlist_item(item_id: Optional[str]) -> Optional[dict]:
+    return next(
+        (item for item in store.get_playlist()["items"] if item["id"] == item_id),
+        None,
+    )
+
+
+def activate_playlist_item(item: dict) -> bool:
+    if item["type"] == "slide":
+        slide = store.get_slide(item["refId"])
+        if not slide:
+            return False
+        activate_slide(slide)
+    else:
+        song = store.get_song(item["refId"])
+        if not song:
+            return False
+        state.mode = "song"
+        state.slide = None
+        state.highlight = -1
+        stop_lottery()
+        state.song.update(id=song["id"], file=song["file"], title=song["title"],
+                          artist=song["artist"], status="playing", position=0.0,
+                          duration=0.0)
+        state.bump()
+    state.playlist["activeId"] = item["id"]
+    state.playlist["running"] = True
+    return True
+
+
+async def playlist_wait(item_id: str, seconds: float) -> None:
+    try:
+        await asyncio.sleep(seconds)
+        if (state.playlist["activeId"] == item_id
+                and state.playlist["running"]
+                and store.get_playlist()["auto"]):
+            await advance_playlist(1, wrap=False)
+    except asyncio.CancelledError:
+        pass
+
+
+def schedule_playlist_item(item: dict) -> None:
+    global playlist_task
+    cancel_playlist_task()
+    if not store.get_playlist()["auto"] or item["type"] != "slide":
+        return
+    playlist_task = asyncio.create_task(playlist_wait(item["id"], item["duration"]))
+
+
+async def advance_playlist(step: int, wrap: bool = True) -> None:
+    data = store.get_playlist()
+    items = data["items"]
+    if not items:
+        return
+    active_id = state.playlist["activeId"]
+    idx = next((i for i, item in enumerate(items) if item["id"] == active_id), -1)
+    if idx < 0:
+        idx = 0 if step > 0 else len(items) - 1
+    else:
+        idx += step
+        if idx < 0 or idx >= len(items):
+            if not wrap:
+                clear_playlist_runtime()
+                state.bump()
+                await emit("playlist-end")
+                return
+            idx %= len(items)
+    item = items[idx]
+    if not activate_playlist_item(item):
+        return
+    await emit("playlist")
+    schedule_playlist_item(item)
+
+
+def sync_playlist_runtime() -> None:
+    data = store.get_playlist()
+    active = next(
+        (item for item in data["items"] if item["id"] == state.playlist["activeId"]),
+        None,
+    )
+    if not active:
+        clear_playlist_runtime()
+        return
+    if data["auto"] and active["type"] == "slide":
+        schedule_playlist_item(active)
+    else:
+        cancel_playlist_task()
+
+
 async def handle(msg: dict) -> None:
     t = msg.get("type")
 
@@ -266,6 +403,7 @@ async def handle(msg: dict) -> None:
         song = store.get_song(msg.get("id") or "")
         if not song:
             return
+        clear_playlist_runtime()
         state.mode = "song"
         stop_lottery()
         state.song.update(id=song["id"], file=song["file"], title=song["title"],
@@ -304,6 +442,7 @@ async def handle(msg: dict) -> None:
         slide = store.get_slide(msg.get("slideId") or "")
         if not slide:
             return
+        clear_playlist_runtime()
         activate_slide(slide)
         await emit("apply")
 
@@ -341,13 +480,18 @@ async def handle(msg: dict) -> None:
         await emit("highlight")
 
     elif t == "stage.prev" or t == "stage.next":
-        slide = move_slide(-1 if t == "stage.prev" else 1)
+        step = -1 if t == "stage.prev" else 1
+        if store.get_playlist()["items"]:
+            await advance_playlist(step)
+            return
+        slide = move_slide(step)
         if not slide:
             return
         activate_slide(slide)
         await emit("apply")
 
     elif t == "stage.standby":
+        clear_playlist_runtime()
         state.mode = "idle"
         state.slide = None
         state.highlight = -1
@@ -365,6 +509,7 @@ async def handle(msg: dict) -> None:
         current = store.get_lottery()
         if not current["remaining"]:
             return
+        clear_playlist_runtime()
         state.mode = "lottery"
         state.slide = None
         state.highlight = -1
@@ -400,6 +545,22 @@ async def handle(msg: dict) -> None:
         stop_lottery()
         state.bump()
         await emit("lottery")
+
+    elif t == "playlist.activate":
+        item = find_playlist_item(msg.get("itemId"))
+        if not item:
+            return
+        if activate_playlist_item(item):
+            await emit("playlist")
+            schedule_playlist_item(item)
+
+    elif t == "playlist.auto":
+        on = bool(msg.get("on"))
+        data = store.get_playlist()
+        store.set_playlist(data["items"], auto=on)
+        sync_playlist_runtime()
+        state.bump()
+        await emit("playlist-config")
 
     elif t == "timer.set":
         duration = max(1.0, min(86400.0, float(msg.get("duration", 300.0))))
@@ -453,6 +614,9 @@ async def handle(msg: dict) -> None:
             state.song["status"] = "stopped"
             state.bump()
             await emit("ended")
+            active = find_playlist_item(state.playlist["activeId"])
+            if active and active["type"] == "song" and store.get_playlist()["auto"]:
+                await advance_playlist(1, wrap=False)
         else:
             await emit("progress", roles=("admin",))  # 仅 admin，避免回弹 display
 

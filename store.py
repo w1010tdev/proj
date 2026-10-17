@@ -95,6 +95,12 @@ class Store:
         self.lottery["drawn"] = [
             name for name in self._clean_names(lottery.get("drawn", [])) if name in known
         ]
+        playlist = _load(DATA_DIR / "playlist.json", {"items": [], "auto": False})
+        if not isinstance(playlist, dict):
+            playlist = {}
+        self.playlist = self._normalize_playlist(
+            playlist.get("items", []), bool(playlist.get("auto", False)), strict=False,
+        )
 
     # ---------- 版式 ----------
     def get_template(self, tid: str) -> Optional[dict]:
@@ -154,6 +160,7 @@ class Store:
             return False
         self.slides = [s for s in self.slides if s["id"] != sid]
         self._save_slides()
+        self._remove_playlist_refs("slide", sid)
         return True
 
     # ---------- 歌曲 ----------
@@ -238,6 +245,7 @@ class Store:
             return False
         self.songs = [x for x in self.songs if x["id"] != sid]
         self._save_songs()
+        self._remove_playlist_refs("song", sid)
         try:
             (MEDIA_DIR / s["file"]).unlink(missing_ok=True)
         except OSError:
@@ -303,6 +311,72 @@ class Store:
         self.lottery["drawn"] = []
         self._save_lottery()
         return self.get_lottery()
+
+    # ---------- 导播播放列表 ----------
+    def _normalize_playlist(self, items, auto: bool, strict: bool = True) -> dict:
+        if not isinstance(items, list):
+            if strict:
+                raise ValueError("导播列表格式不正确")
+            items = []
+        songs = {s["id"] for s in self.songs}
+        slides = {s["id"] for s in self.slides}
+        used: set[str] = set()
+        cleaned: list[dict] = []
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            typ = raw.get("type")
+            ref_id = str(raw.get("refId", ""))
+            valid = (typ == "song" and ref_id in songs) or (
+                typ == "slide" and ref_id in slides
+            )
+            if not valid:
+                if strict:
+                    raise ValueError("导播列表包含不存在的节目")
+                continue
+            item_id = str(raw.get("id") or "")
+            if not item_id.startswith("pl_") or item_id in used:
+                item_id = new_id("pl")
+            used.add(item_id)
+            duration = None
+            if typ == "slide":
+                try:
+                    duration = max(1.0, min(3600.0, float(raw.get("duration", 10))))
+                except (TypeError, ValueError):
+                    duration = 10.0
+            cleaned.append({"id": item_id, "type": typ, "refId": ref_id,
+                            "duration": duration})
+        return {"items": cleaned, "auto": bool(auto)}
+
+    def _save_playlist(self) -> None:
+        _save(DATA_DIR / "playlist.json", self.playlist)
+
+    def get_playlist(self) -> dict:
+        pruned = self._normalize_playlist(
+            self.playlist["items"], self.playlist["auto"], strict=False,
+        )
+        if pruned != self.playlist:
+            self.playlist = pruned
+            self._save_playlist()
+        return {
+            "items": [dict(item) for item in self.playlist["items"]],
+            "auto": self.playlist["auto"],
+        }
+
+    def set_playlist(self, items, auto: Optional[bool] = None) -> dict:
+        next_auto = self.playlist["auto"] if auto is None else bool(auto)
+        self.playlist = self._normalize_playlist(items, next_auto, strict=True)
+        self._save_playlist()
+        return self.get_playlist()
+
+    def _remove_playlist_refs(self, typ: str, ref_id: str) -> None:
+        old_len = len(self.playlist["items"])
+        self.playlist["items"] = [
+            item for item in self.playlist["items"]
+            if not (item["type"] == typ and item["refId"] == ref_id)
+        ]
+        if len(self.playlist["items"]) != old_len:
+            self._save_playlist()
 
 
 store = Store()

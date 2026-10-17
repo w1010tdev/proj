@@ -49,6 +49,11 @@ let timerOffset = 0; // 本地时钟 - 服务端时钟，避免设备时间偏�
 let previewReady = false;
 let previewId = null;
 let previewSentKey = "";
+let playlist = { items: [], auto: false };
+let playlistSaveChain = Promise.resolve();
+let playlistRevision = 0;
+let toastTimer = 0;
+let toastHideTimer = 0;
 
 // ---------- 通用对话框（替换 alert/confirm） ----------
 let uiResolve = null;
@@ -124,6 +129,7 @@ function bindSlider(root, { onInput, onChange }) {
 // ---------- 数据刷新 ----------
 async function refreshSlides() {
   slides = await (await fetch("/api/slides")).json();
+  await refreshPlaylist();
   renderSlideList();
   updateEditorState();
   populatePreviewOptions(previewId);
@@ -132,6 +138,7 @@ async function refreshSlides() {
 
 async function refreshSongs() {
   songs = await (await fetch("/api/songs")).json();
+  await refreshPlaylist();
   renderSongList();
 }
 
@@ -142,6 +149,13 @@ function updateStageStatus() {
   let live = false;
   if (s) {
     if (s.blackout) label = "已熄屏";
+    else if (s.playlist?.activeId) {
+      const item = playlist.items.find((x) => x.id === s.playlist.activeId);
+      label = item
+        ? `${s.playlist.index + 1}/${s.playlist.total} · ${playlistTitle(item)}`
+        : "导播播放中";
+      live = true;
+    }
     else if (s.mode === "slide" && s.slide) { label = s.slide.name || "幻灯片"; live = true; }
     else if (s.mode === "song" && s.song.id) { label = s.song.title || "歌曲"; live = true; }
     else if (s.mode === "lottery") {
@@ -154,8 +168,9 @@ function updateStageStatus() {
   $("stage-status").textContent = label;
   $("stage-status").parentElement.classList.toggle("live", live);
   $("stage-status").parentElement.classList.toggle("black", !!s?.blackout);
-  $("stage-prev").disabled = !slides.length;
-  $("stage-next").disabled = !slides.length;
+  const canNavigate = playlist.items.length > 0 || slides.length > 0;
+  $("stage-prev").disabled = !canNavigate;
+  $("stage-next").disabled = !canNavigate;
   const black = $("stage-blackout");
   black.classList.toggle("active", !!s?.blackout);
   black.textContent = s?.blackout ? "恢复" : "熄屏";
@@ -318,6 +333,202 @@ $("preview-frame").addEventListener("load", () => {
   sendPreview();
 });
 
+// ---------- 统一导播列表 ----------
+function showToast(text) {
+  clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
+  const node = $("toast");
+  node.textContent = text;
+  node.classList.remove("hidden");
+  requestAnimationFrame(() => node.classList.add("visible"));
+  toastTimer = setTimeout(() => {
+    node.classList.remove("visible");
+    toastHideTimer = setTimeout(() => node.classList.add("hidden"), 260);
+  }, 2200);
+}
+
+function playlistAsset(item) {
+  if (!item) return null;
+  return item.type === "song"
+    ? songs.find((s) => s.id === item.refId)
+    : slides.find((s) => s.id === item.refId);
+}
+
+function playlistTitle(item) {
+  const asset = playlistAsset(item);
+  if (!asset) return "内容已删除";
+  return item.type === "song"
+    ? (asset.title || "未命名歌曲")
+    : (asset.name || "未命名幻灯片");
+}
+
+function playlistMeta(item) {
+  const asset = playlistAsset(item);
+  if (!asset) return item.type === "song" ? "音乐" : "幻灯片";
+  return item.type === "song"
+    ? (asset.artist || "未知歌手")
+    : tmplName(asset.templateId);
+}
+
+function populatePlaylistSource() {
+  const select = $("playlist-source");
+  const previous = select.value;
+  select.textContent = "";
+  const slideGroup = el("optgroup");
+  slideGroup.label = "幻灯片";
+  for (const s of slides) {
+    slideGroup.append(new Option(`${s.name} · ${tmplName(s.templateId)}`, `slide:${s.id}`));
+  }
+  const songGroup = el("optgroup");
+  songGroup.label = "音乐";
+  for (const s of songs) {
+    songGroup.append(new Option(`${s.title}${s.artist ? " · " + s.artist : ""}`, `song:${s.id}`));
+  }
+  if (slides.length) select.append(slideGroup);
+  if (songs.length) select.append(songGroup);
+  if (!slides.length && !songs.length) select.append(new Option("暂无可加入的内容", ""));
+  if ([...select.options].some((o) => o.value === previous)) select.value = previous;
+  updatePlaylistSourceState();
+}
+
+async function refreshPlaylist() {
+  playlist = await (await fetch("/api/playlist")).json();
+  populatePlaylistSource();
+  renderPlaylist();
+}
+
+function updatePlaylistSourceState() {
+  const isSong = $("playlist-source").value.startsWith("song:");
+  $("playlist-slide-duration").disabled = isSong;
+  $("playlist-slide-duration").parentElement.classList.toggle("disabled", isSong);
+  $("playlist-add").disabled = !$("playlist-source").value;
+}
+
+function renderPlaylist() {
+  const list = $("playlist-list");
+  list.textContent = "";
+  playlist.items.forEach((item, i) => {
+    const row = el("li", "playlist-row");
+    row.dataset.id = item.id;
+    row.style.setProperty("--i", Math.min(i, 10));
+    const asset = playlistAsset(item);
+    row.append(el("span", "pl-num", String(i + 1).padStart(2, "0")));
+    row.append(el("span", "pl-kind " + item.type, item.type === "song" ? "音乐" : "幻灯片"));
+    const main = el("div", "pl-main");
+    main.append(el("div", "pl-title", playlistTitle(item)),
+                el("div", "pl-meta", playlistMeta(item)));
+    row.append(main);
+    if (item.type === "slide") {
+      const wrap = el("label", "pl-duration");
+      wrap.append(el("span", null, "停留"));
+      const input = el("input", "input");
+      input.type = "number";
+      input.min = "1";
+      input.max = "3600";
+      input.value = String(Math.round(item.duration || 10));
+      input.onchange = () => {
+        item.duration = Math.max(1, Math.min(3600, Number(input.value) || 10));
+        input.value = String(Math.round(item.duration));
+        persistPlaylist();
+      };
+      wrap.append(input, el("span", null, "秒"));
+      row.append(wrap);
+    }
+    const actions = el("div", "pl-actions");
+    const play = el("button", "btn btn-ghost btn-sm pl-play", item.type === "song" ? "播放" : "上屏");
+    play.disabled = !asset;
+    play.onclick = () => activatePlaylistItem(item.id);
+    const up = el("button", "btn btn-ghost btn-sm", "↑");
+    up.title = "上移";
+    up.disabled = i === 0;
+    up.onclick = () => movePlaylistItem(i, -1);
+    const down = el("button", "btn btn-ghost btn-sm", "↓");
+    down.title = "下移";
+    down.disabled = i === playlist.items.length - 1;
+    down.onclick = () => movePlaylistItem(i, 1);
+    const remove = el("button", "btn btn-ghost btn-sm danger", "移除");
+    remove.onclick = () => {
+      playlist.items.splice(i, 1);
+      renderPlaylist();
+      persistPlaylist();
+    };
+    actions.append(play, up, down, remove);
+    row.append(actions);
+    list.append(row);
+  });
+  $("playlist-empty").classList.toggle("hidden", playlist.items.length > 0);
+  $("playlist-auto").checked = playlist.auto;
+  updatePlaylistActiveState();
+}
+
+function updatePlaylistActiveState() {
+  const activeId = st?.playlist?.activeId || null;
+  document.querySelectorAll(".playlist-row").forEach((row) => {
+    row.classList.toggle("current", row.dataset.id === activeId);
+    row.classList.toggle("playing", row.dataset.id === activeId
+      && st?.mode === "song" && st.song.status === "playing");
+  });
+  $("playlist-start").disabled = !playlist.items.length;
+  $("playlist-clear").disabled = !playlist.items.length;
+}
+
+function persistPlaylist() {
+  const revision = ++playlistRevision;
+  const payload = JSON.stringify({ items: playlist.items, auto: playlist.auto });
+  playlistSaveChain = playlistSaveChain.catch(() => {}).then(async () => {
+    try {
+      const r = await fetch("/api/playlist", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      });
+      if (!r.ok) throw new Error(await r.text());
+      const saved = await r.json();
+      if (revision === playlistRevision) {
+        playlist = saved;
+        populatePlaylistSource();
+        renderPlaylist();
+      }
+    } catch {
+      showToast("导播列表保存失败，请检查连接");
+    }
+  });
+  return playlistSaveChain;
+}
+
+async function addPlaylistItem(type, refId) {
+  const asset = type === "song"
+    ? songs.find((s) => s.id === refId)
+    : slides.find((s) => s.id === refId);
+  if (!asset) return;
+  const suffix = crypto.randomUUID?.().replace(/-/g, "").slice(0, 12)
+    || `${Date.now()}${Math.random().toString(16).slice(2, 8)}`;
+  playlist.items.push({
+    id: `pl_${suffix}`,
+    type,
+    refId,
+    duration: type === "slide"
+      ? Math.max(1, Math.min(3600, Number($("playlist-slide-duration").value) || 10))
+      : null,
+  });
+  renderPlaylist();
+  await persistPlaylist();
+  showToast(`已加入导播列表：${type === "song" ? asset.title : asset.name}`);
+}
+
+function movePlaylistItem(index, step) {
+  const target = index + step;
+  if (target < 0 || target >= playlist.items.length) return;
+  [playlist.items[index], playlist.items[target]] = [playlist.items[target], playlist.items[index]];
+  renderPlaylist();
+  persistPlaylist();
+}
+
+async function activatePlaylistItem(itemId) {
+  await persistPlaylist();
+  ws.send({ type: "playlist.activate", itemId });
+}
+
 // ---------- 歌曲 ----------
 function songRow(song) {
   const li = el("li", "song-row");
@@ -335,8 +546,10 @@ function songRow(song) {
   info.append(texts);
   const act = el("div", "song-actions");
   const playBtn = el("button", "btn btn-ghost btn-sm", "装填");
+  const queueBtn = el("button", "btn btn-ghost btn-sm", "＋ 列表");
   const delBtn = el("button", "btn btn-ghost btn-sm danger song-del", "删除");
   playBtn.onclick = () => ws.send({ type: "song.select", id: song.id }); // 点歌只替换到播放槽位，不直接开播
+  queueBtn.onclick = () => addPlaylistItem("song", song.id);
   delBtn.onclick = async () => {
     if (!(await uiDialog({ title: "删除歌曲", body: `确定删除「${song.title}」吗？\n删除后不可恢复。`, okText: "删除", danger: true }))) return;
     li.classList.add("row-leave"); // 先滑出，再真删
@@ -345,7 +558,7 @@ function songRow(song) {
       await refreshSongs();
     }, 270);
   };
-  act.append(playBtn);
+  act.append(playBtn, queueBtn);
   li.append(info, act, delBtn);
   return li;
 }
@@ -513,6 +726,12 @@ function renderSlideList() {
                 el("div", "slide-meta", meta));
     const onAir = !!(st && st.mode === "slide" && st.slide && st.slide.id === s.id);
     const right = el("div", "slide-row-actions");
+    const queueBtn = el("button", "btn btn-ghost btn-sm slide-go", "＋ 列表");
+    queueBtn.onclick = (e) => {
+      e.stopPropagation();
+      addPlaylistItem("slide", s.id);
+    };
+    right.append(queueBtn);
     if (onAir) {
       right.append(el("span", "on-air-tag", "装填"));
     } else {
@@ -593,6 +812,7 @@ function openEditor(id) {
     if (cur) {
       cur.name = v;
       renderSlideList();
+      renderPlaylist();
       populatePreviewOptions(previewId);
       if (previewId === id) sendPreview();
     }
@@ -658,6 +878,10 @@ function openEditor(id) {
   const previewBtn = el("button", "btn btn-ghost", "彩排预演");
   previewBtn.onclick = () => setPreviewSlide(id, true);
   actions.append(previewBtn);
+
+  const queueBtn = el("button", "btn btn-ghost", "加入导播列表");
+  queueBtn.onclick = () => addPlaylistItem("slide", id);
+  actions.append(queueBtn);
 
   const dupBtn = el("button", "btn btn-ghost", "复制为新幻灯片");
   dupBtn.onclick = async () => {
@@ -741,6 +965,12 @@ function onState(reason, s) {
   syncTimerState(reason, s.timer);
   updateStageStatus();
   renderLottery();
+  if (typeof s.playlist?.auto === "boolean" &&
+      document.activeElement !== $("playlist-auto")) {
+    playlist.auto = s.playlist.auto;
+    $("playlist-auto").checked = playlist.auto;
+  }
+  updatePlaylistActiveState();
   if (reason === "lottery") refreshLottery(false).catch(() => {});
   if (reason === "restore" && slides.length) {
     populatePreviewOptions(previewId || s.slide?.id);
@@ -935,6 +1165,34 @@ $("preview-refresh").onclick = () => {
   $("preview-frame").src = `/display?preview=1&t=${Date.now()}`;
 };
 
+// ---------- 导播列表 ----------
+$("playlist-source").onchange = updatePlaylistSourceState;
+$("playlist-add").onclick = () => {
+  const [type, refId] = $("playlist-source").value.split(":");
+  if (type && refId) addPlaylistItem(type, refId);
+};
+$("playlist-start").onclick = async () => {
+  if (!playlist.items.length) return;
+  await persistPlaylist();
+  ws.send({ type: "playlist.activate", itemId: playlist.items[0].id });
+};
+$("playlist-auto").onchange = () => {
+  playlist.auto = $("playlist-auto").checked;
+  persistPlaylist();
+};
+$("playlist-clear").onclick = async () => {
+  if (!playlist.items.length) return;
+  if (!(await uiDialog({
+    title: "清空导播列表",
+    body: "只会移除列表中的编排，不会删除歌曲或幻灯片。确定继续吗？",
+    okText: "清空列表",
+    danger: true,
+  }))) return;
+  playlist.items = [];
+  renderPlaylist();
+  persistPlaylist();
+};
+
 $("btn-new-slide").onclick = openTemplatePicker;
 
 $("btn-play").onclick = () => {
@@ -976,20 +1234,24 @@ const volumeSlider = bindSlider($("volume-slider"), {
 
 // ---------- 幻灯片 ----------
 async function init() {
-  const [t, sl, so, lot] = await Promise.all([
+  const [t, sl, so, lot, pl] = await Promise.all([
     fetch("/api/templates").then((r) => r.json()),
     fetch("/api/slides").then((r) => r.json()),
     fetch("/api/songs").then((r) => r.json()),
     fetch("/api/lottery").then((r) => r.json()),
+    fetch("/api/playlist").then((r) => r.json()),
   ]);
   templates = t;
   slides = sl;
   songs = so;
   lotteryData = lot;
+  playlist = pl;
   $("lottery-names").value = lotteryData.participants.join("\n");
   renderTemplatePicker();
   renderSlideList();
   renderSongList();
+  populatePlaylistSource();
+  renderPlaylist();
   renderLottery();
   populatePreviewOptions(st?.slide?.id || selectedId);
   sendPreview();
