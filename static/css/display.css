@@ -385,82 +385,6 @@ body {
   to { opacity: 1; transform: none; }
 }
 
-/* ---------- 现场抽签 ---------- */
-.lottery-stage {
-  position: relative;
-  isolation: isolate;
-  width: min(86vw, calc(var(--u) * 62));
-  text-align: center;
-}
-.lottery-stage::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--u) * 48);
-  aspect-ratio: 1;
-  border: 1px solid rgba(201, 162, 39, .24);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(243, 232, 200, .34), transparent 66%);
-  transform: translate(-50%, -50%);
-  z-index: -1;
-  pointer-events: none;
-}
-.lottery-kicker {
-  font-family: var(--serif);
-  font-size: calc(var(--u) * 1.35);
-  color: var(--gold-deep);
-  letter-spacing: .42em;
-  text-indent: .42em;
-}
-.lottery-name {
-  margin-top: calc(var(--u) * 2);
-  font-family: var(--serif);
-  font-size: calc(var(--u) * 9.375); /* 180px @1920 */
-  font-weight: 600;
-  line-height: 1.14;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-  text-shadow: 0 16px 54px rgba(74, 60, 40, .09);
-  transition: color var(--dur-normal) var(--ease-soft), text-shadow var(--dur-normal) var(--ease-soft);
-}
-.lottery-note {
-  margin-top: calc(var(--u) * 2.2);
-  font-size: calc(var(--u) * 1.25);
-  color: var(--ink-2);
-  letter-spacing: .18em;
-}
-.lottery-stage.rolling .lottery-name {
-  color: var(--gold-deep);
-  animation: lotteryRoll .36s ease-in-out infinite alternate;
-}
-@keyframes lotteryRoll {
-  from { opacity: .76; transform: translateY(calc(var(--u) * -.12)) scale(.992); }
-  to { opacity: 1; transform: translateY(calc(var(--u) * .12)) scale(1.006); }
-}
-.lottery-stage.revealed::before {
-  border-color: rgba(200, 64, 44, .3);
-  background: radial-gradient(circle, rgba(243, 232, 200, .66), rgba(200, 64, 44, .07) 45%, transparent 68%);
-  animation: lotteryHalo 2.4s var(--ease-out) infinite alternate;
-}
-.lottery-stage.revealed .lottery-name {
-  color: var(--red);
-  text-shadow: 0 18px 60px rgba(200, 64, 44, .16);
-  animation: lotteryWin .78s var(--spring-soft) both;
-}
-.lottery-stage.revealed .lottery-kicker,
-.lottery-stage.revealed .lottery-note {
-  animation: softRise .58s .16s var(--ease-out) both;
-}
-@keyframes lotteryWin {
-  from { opacity: 0; transform: translateY(calc(var(--u) * 1.2)) scale(.93); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes lotteryHalo {
-  from { transform: translate(-50%, -50%) scale(.94); opacity: .7; }
-  to { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
-}
-
 /* ---------- 倒计时悬浮层 ---------- */
 .timer-overlay {
   position: fixed;
@@ -513,14 +437,6 @@ body {
 @keyframes timerEnded {
   from { transform: scale(1); }
   to { transform: scale(1.045); }
-}
-
-/* ---------- 现场熄屏 ---------- */
-#blackout {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: #080706;
 }
 
 /* ---------- 幻灯片版式 ---------- */
@@ -791,6 +707,135 @@ body {
   58% { transform: scale(1.135); }
   100% { transform: scale(1.12); }
 }
+
+/* ---------- 随机抽人模板 ---------- */
+.tmpl-lottery {
+  position: relative;
+  isolation: isolate;
+  gap: calc(var(--u) * 1.35);
+}
+.tmpl-lottery::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  width: calc(var(--u) * 58);
+  aspect-ratio: 1;
+  z-index: -1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(243, 232, 200, .7), rgba(201, 162, 39, .09) 46%, transparent 68%);
+  filter: blur(calc(var(--u) * .5));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.lt-shell {
+  width: min(88vw, calc(var(--u) * 72));
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.lt-kicker {
+  color: var(--gold-deep);
+  font-size: calc(var(--u) * .92);
+  font-weight: 600;
+  letter-spacing: .48em;
+  text-indent: .48em;
+}
+.lt-title {
+  margin-top: calc(var(--u) * .8);
+  font-family: var(--serif);
+  font-size: calc(var(--u) * 4.1);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--ink);
+  letter-spacing: .12em;
+  text-indent: .12em;
+  overflow-wrap: anywhere;
+}
+.lt-subtitle {
+  margin-top: calc(var(--u) * .55);
+  color: var(--ink-2);
+  font-size: calc(var(--u) * 1.08);
+  letter-spacing: .16em;
+  overflow-wrap: anywhere;
+}
+.lt-result {
+  width: min(72vw, calc(var(--u) * 54));
+  margin-top: calc(var(--u) * 1.5);
+  padding: calc(var(--u) * 1.25) calc(var(--u) * 2);
+  border: 1px solid rgba(201, 162, 39, .38);
+  border-radius: calc(var(--u) * .9);
+  background: rgba(255, 253, 248, .64);
+  box-shadow: 0 18px 56px rgba(74, 60, 40, .08);
+  transition: border-color var(--dur-normal) var(--ease-soft), box-shadow var(--dur-normal) var(--ease-soft);
+}
+.lt-result.revealed {
+  border-color: rgba(200, 64, 44, .35);
+  box-shadow: 0 22px 64px rgba(200, 64, 44, .1);
+}
+.lt-label {
+  color: var(--gold-deep);
+  font-size: calc(var(--u) * .78);
+  letter-spacing: .26em;
+  text-indent: .26em;
+}
+.lt-winner {
+  overflow: hidden;
+  margin-top: calc(var(--u) * .35);
+  color: var(--ink-2);
+  font-family: var(--serif);
+  font-size: calc(var(--u) * 6.2);
+  font-weight: 600;
+  line-height: 1.12;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lt-result.waiting .lt-winner { opacity: .46; }
+.lt-result.revealed .lt-winner { color: var(--red); text-shadow: 0 14px 44px rgba(200, 64, 44, .15); }
+.lt-winner.just-won { animation: lotteryReveal .68s var(--spring-soft) both; }
+@keyframes lotteryReveal {
+  from { opacity: 0; transform: translateY(calc(var(--u) * .7)) scale(.92); }
+  to { opacity: 1; transform: none; }
+}
+.lt-hint {
+  margin-top: calc(var(--u) * .45);
+  color: var(--ink-2);
+  font-size: calc(var(--u) * .82);
+  letter-spacing: .05em;
+}
+.lt-pool {
+  width: min(82vw, calc(var(--u) * 64));
+  max-height: calc(var(--u) * 10);
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * .38);
+  overflow: hidden;
+  margin-top: calc(var(--u) * 1.05);
+  padding: calc(var(--u) * .2);
+}
+.lt-chip {
+  padding: calc(var(--u) * .28) calc(var(--u) * .72);
+  border: 1px solid rgba(201, 162, 39, .3);
+  border-radius: 999px;
+  color: var(--ink);
+  background: rgba(255, 253, 248, .55);
+  font-size: calc(var(--u) * .78);
+  white-space: nowrap;
+}
+.lt-chip.is-drawn { opacity: .34; text-decoration: line-through; }
+.lt-chip.is-current {
+  opacity: 1;
+  color: var(--red-deep);
+  border-color: rgba(200, 64, 44, .46);
+  background: var(--red-soft);
+  text-decoration: none;
+  font-weight: 600;
+}
+.lt-chip.more { color: var(--ink-2); background: transparent; }
 
 /* ---------- 解锁遮罩 ---------- */
 /* 固定 px：这是“点一下”的交互目标，不参与弹性缩放（缩放后过大会挡住画面、过小难点） */

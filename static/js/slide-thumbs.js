@@ -56,6 +56,15 @@ function buildContent(kind, slots) {
       line("tt-source", "新年好"),
     ];
   }
+  if (kind === "lottery") {
+    const participants = Array.isArray(slots?.participants) ? slots.participants : [];
+    const drawn = Array.isArray(slots?.drawn) ? slots.drawn : [];
+    return [
+      line("tt-kicker", "LUCKY DRAW"),
+      line("tt-lottery-winner", slot(slots, "winner") || "随机抽人"),
+      line("tt-source", `${participants.length} 人 · 已抽 ${drawn.length}`),
+    ];
+  }
   return [
     line("tt-title", slot(slots, "title") || "主题欢迎"),
     line("tt-copy", slot(slots, "subtitle") || "副标题"),

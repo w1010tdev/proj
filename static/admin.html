@@ -20,11 +20,6 @@
       </div>
     </div>
 
-    <button id="btn-add-item" class="icon-btn icon-btn-primary" type="button"
-            title="插入节目（Alt + N）" aria-label="插入节目">
-      <i class="fa-solid fa-plus" aria-hidden="true"></i>
-    </button>
-
     <div id="top-live" class="top-live" aria-live="polite">
       <span class="live-pulse" aria-hidden="true"></span>
       <div>
@@ -37,10 +32,6 @@
       <button id="btn-shortcuts" class="icon-btn" type="button" title="快捷键（?）" aria-label="查看快捷键">
         <i class="fa-regular fa-keyboard" aria-hidden="true"></i>
       </button>
-      <a class="icon-btn" href="/display" target="_blank" rel="noopener"
-         title="打开大屏" aria-label="打开大屏">
-        <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
-      </a>
       <span id="conn" class="conn">连接中</span>
     </div>
   </header>
@@ -52,16 +43,12 @@
           <span class="eyebrow">PROGRAM</span>
           <h1>播放列表 <span id="playlist-count" class="count-pill">0</span></h1>
         </div>
-        <button id="playlist-stop" class="icon-btn subtle" type="button"
-                title="停止队列并清空大屏" aria-label="停止队列">
-          <i class="fa-solid fa-stop" aria-hidden="true"></i>
-        </button>
       </header>
       <div id="playlist-list" class="playlist-list" role="listbox" aria-label="节目顺序"></div>
       <div id="playlist-empty" class="playlist-empty">
         <i class="fa-regular fa-rectangle-list" aria-hidden="true"></i>
         <strong>还没有节目</strong>
-        <span>点上方加号或列表里的插入点开始编排</span>
+        <span>点列表里的插入点开始编排</span>
       </div>
       <footer class="playlist-foot">
         <span><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i> 单击选中</span>
@@ -80,10 +67,6 @@
           <span id="selected-live" class="live-chip hidden">
             <span class="live-dot"></span>LIVE
           </span>
-          <button id="btn-activate-selected" class="icon-btn" type="button"
-                  title="上屏 / 装填（Enter）" aria-label="上屏或装填选中项" disabled>
-            <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i>
-          </button>
           <button id="btn-toggle-inspector" class="icon-btn mobile-only" type="button"
                   title="显示编辑面板" aria-label="显示编辑面板">
             <i class="fa-solid fa-sliders" aria-hidden="true"></i>
@@ -131,10 +114,6 @@
             </div>
 
             <div class="music-control-row">
-              <button id="music-load" class="icon-btn icon-btn-primary" type="button"
-                      title="装填到播放器（Enter）" aria-label="装填到播放器">
-                <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i>
-              </button>
               <button id="music-play" class="icon-btn icon-btn-play" type="button"
                       title="播放 / 暂停（Space）" aria-label="播放或暂停" disabled>
                 <i id="music-play-icon" class="fa-solid fa-play" aria-hidden="true"></i>
@@ -198,14 +177,6 @@
               title="上一条（Alt + ←）" aria-label="上一条">
         <i class="fa-solid fa-backward-step" aria-hidden="true"></i>
       </button>
-      <button id="transport-resume" class="icon-btn resume hidden" type="button"
-              title="返回跳出前的队列位置（Alt + R）" aria-label="返回队列">
-        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
-      </button>
-      <button id="transport-play" class="icon-btn icon-btn-play" type="button"
-              title="播放 / 暂停当前音乐（Space）" aria-label="播放或暂停" disabled>
-        <i id="transport-play-icon" class="fa-solid fa-play" aria-hidden="true"></i>
-      </button>
       <button id="transport-next" class="icon-btn" type="button"
               title="下一条（Alt + →）" aria-label="下一条">
         <i class="fa-solid fa-forward-step" aria-hidden="true"></i>
@@ -218,16 +189,8 @@
         <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
         <span id="timer-chip" class="tool-chip hidden">05:00</span>
       </button>
-      <button id="tool-lottery" class="icon-btn tool-btn" type="button"
-              title="随机抽签（Alt + L）" aria-label="打开随机抽签">
-        <i class="fa-solid fa-dice" aria-hidden="true"></i>
-      </button>
-      <button id="tool-blackout" class="icon-btn tool-btn" type="button"
-              title="熄屏 / 恢复（Alt + B）" aria-label="熄屏或恢复">
-        <i id="blackout-icon" class="fa-solid fa-eye-slash" aria-hidden="true"></i>
-      </button>
       <button id="tool-standby" class="icon-btn tool-btn" type="button"
-              title="临时待命（Esc）" aria-label="临时待命">
+              title="待命（Esc）" aria-label="待命">
         <i class="fa-solid fa-pause" aria-hidden="true"></i>
       </button>
     </div>
@@ -239,7 +202,6 @@
   <section class="modal insert-dialog" role="dialog" aria-modal="true" aria-labelledby="insert-title">
     <header class="modal-head">
       <div>
-        <span class="eyebrow">INSERT</span>
         <h2 id="insert-title">插入节目</h2>
         <p id="insert-context" class="modal-subtitle"></p>
       </div>
@@ -308,53 +270,6 @@
   </aside>
 </div>
 
-<!-- 抽签 -->
-<div class="drawer-mask hidden" id="lottery-mask">
-  <aside class="tool-drawer" role="dialog" aria-modal="true" aria-labelledby="lottery-title">
-    <header class="drawer-head">
-      <div>
-        <span class="eyebrow">LOTTERY</span>
-        <h2 id="lottery-title">随机抽签</h2>
-      </div>
-      <button class="icon-btn subtle" id="lottery-close-drawer" type="button"
-              title="关闭" aria-label="关闭抽签">
-        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-      </button>
-    </header>
-    <div class="drawer-body">
-      <div class="lottery-summary">
-        <span id="lottery-count" class="status-pill neutral">0 人待抽</span>
-        <span id="lottery-last" class="hint">最近：—</span>
-      </div>
-      <textarea id="lottery-names" class="input lottery-input" rows="9"
-                placeholder="每行一个名字或节目"></textarea>
-      <div class="lottery-meta">
-        <span id="lottery-remaining">待抽 0 人 · 已抽 0 人</span>
-        <span class="hint">已抽中不会重复</span>
-      </div>
-      <div class="drawer-actions wrap">
-        <button id="lottery-save" class="btn btn-ghost btn-sm" type="button">
-          <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-          <span>保存名单</span>
-        </button>
-        <button id="lottery-reset" class="btn btn-ghost btn-sm danger" type="button">
-          <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
-          <span>清空记录</span>
-        </button>
-        <button id="lottery-draw" class="btn btn-primary lottery-draw" type="button">
-          <i class="fa-solid fa-dice" aria-hidden="true"></i>
-          <span>开始抽取</span>
-        </button>
-        <button id="lottery-close" class="btn btn-ghost btn-sm hidden" type="button">
-          <i class="fa-solid fa-arrow-rotate-left" aria-hidden="true"></i>
-          <span>结束并返回</span>
-        </button>
-      </div>
-      <p id="lottery-msg" class="form-msg"></p>
-    </div>
-  </aside>
-</div>
-
 <!-- 快捷键 -->
 <div class="modal-mask hidden" id="help-mask">
   <section class="modal help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
@@ -374,10 +289,7 @@
       <span><kbd>Alt</kbd><kbd>←</kbd><kbd>→</kbd></span><strong>实际上一条 / 下一条</strong>
       <span><kbd>Alt</kbd><kbd>↑</kbd><kbd>↓</kbd></span><strong>调整选中项顺序</strong>
       <span><kbd>Alt</kbd><kbd>N</kbd></span><strong>在选中项后插入</strong>
-      <span><kbd>Alt</kbd><kbd>R</kbd></span><strong>返回跳出前的队列位置</strong>
       <span><kbd>Alt</kbd><kbd>T</kbd></span><strong>打开倒计时</strong>
-      <span><kbd>Alt</kbd><kbd>L</kbd></span><strong>打开抽签</strong>
-      <span><kbd>Alt</kbd><kbd>B</kbd></span><strong>熄屏 / 恢复</strong>
       <span><kbd>Esc</kbd></span><strong>待命或关闭当前面板</strong>
     </div>
     <footer class="modal-foot">

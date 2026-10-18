@@ -19,15 +19,12 @@ class ShowState:
         }
         self.slide: Optional[dict] = None
         self.highlight = -1
-        self.blackout = False
         self.timer: dict = {
             "status": "idle", "duration": 0, "remaining": 0,
             "endsAt": None,
         }
-        self.lottery: dict = {"status": "idle", "pool": [], "winner": None}
         self.playlist: dict = {
             "activeId": None,
-            "breakaway": None,
         }
         self.seq = 0
 
@@ -53,28 +50,20 @@ class ShowState:
         if timer["status"] == "running" and timer["endsAt"]:
             timer["remaining"] = max(0.0, (timer["endsAt"] - now_ms) / 1000)
         timer["now"] = now_ms
-        lottery = dict(self.lottery)
-        lottery["pool"] = list(self.lottery["pool"])
         playlist_data = store.get_playlist()
         active_id = self.playlist["activeId"]
         active_index = next(
             (i for i, item in enumerate(playlist_data["items"]) if item["id"] == active_id),
             -1,
         )
-        breakaway = None
-        if self.playlist.get("breakaway"):
-            breakaway = dict(self.playlist["breakaway"])
-            breakaway.pop("songBefore", None)  # 仅供服务端恢复歌曲进度
         playlist = {
             "activeId": active_id if active_index >= 0 else None,
             "index": active_index,
             "total": len(playlist_data["items"]),
             "running": active_index >= 0,
-            "breakaway": breakaway,
         }
         return {"seq": self.seq, "mode": self.mode, "song": song,
-                "slide": slide, "blackout": self.blackout,
-                "timer": timer, "lottery": lottery, "playlist": playlist}
+                "slide": slide, "timer": timer, "playlist": playlist}
 
 
 class Hub:

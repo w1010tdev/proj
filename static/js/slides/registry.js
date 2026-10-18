@@ -6,6 +6,7 @@ import quote from "./quote.js";
 import card from "./card.js";
 import program from "./program.js";
 import clock from "./clock.js";
+import lottery from "./lottery.js";
 
 export const renderers = {
   welcome,
@@ -14,6 +15,7 @@ export const renderers = {
   card,
   program,
   clock,
+  lottery,
 };
 
 // 管理台只读取模板 id 对应的轻量缩略图类型，不执行 build()，也不会启动定时器。
@@ -24,4 +26,5 @@ export const thumbnailKinds = {
   card: "card",
   program: "program",
   clock: "clock",
+  lottery: "lottery",
 };

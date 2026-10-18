@@ -148,15 +148,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
   animation: livePulse 2.4s var(--ease-soft) infinite;
 }
 
-.top-live.breakaway {
-  border-color: rgba(201, 162, 39, .55);
-  background: rgba(243, 232, 200, .58);
-}
-
-.top-live.breakaway .live-pulse { background: var(--gold); box-shadow: 0 0 0 5px rgba(201, 162, 39, .1); }
-
-.top-live.black .live-pulse { background: #29241F; box-shadow: 0 0 0 5px rgba(41, 36, 31, .1); }
-
 @keyframes livePulse {
   50% { box-shadow: 0 0 0 8px rgba(200, 64, 44, 0); }
 }
@@ -426,7 +417,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
   box-shadow: 0 0 0 4px rgba(200, 64, 44, .1);
 }
 
-.playlist-row.is-breakaway.is-live::after { background: var(--gold); box-shadow: 0 0 0 4px rgba(201, 162, 39, .12); }
 .playlist-row.dragging { opacity: .42; transform: scale(.985); }
 .playlist-row.drop-before { box-shadow: inset 0 3px 0 var(--gold); }
 .playlist-row.drop-after { box-shadow: inset 0 -3px 0 var(--gold); }
@@ -971,12 +961,14 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
 }
 .program-highlight-row i { color: var(--gold-deep); font-size: 9px; }
 
-.inspector-actions {
-  display: flex;
-  gap: 7px;
-  margin-top: 16px;
+.lottery-control-hint {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 1.6;
 }
-.inspector-actions .btn { flex: 1; }
+.lottery-control-actions { display: flex; gap: 7px; }
+.lottery-control-actions .btn { flex: 1; }
 
 .music-info-grid {
   display: grid;
@@ -1037,18 +1029,9 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
   background: var(--ink-3);
 }
 .transport-now.live .cue-dot { background: var(--red); box-shadow: 0 0 0 4px rgba(200, 64, 44, .1); }
-.transport-now.breakaway .cue-dot { background: var(--gold); box-shadow: 0 0 0 4px rgba(201, 162, 39, .12); }
-.transport-now.black .cue-dot { background: #29241F; box-shadow: 0 0 0 4px rgba(41, 36, 31, .1); }
 .transport-core { display: flex; align-items: center; gap: 5px; }
 .transport-core .icon-btn { background: transparent; border-color: transparent; }
 .transport-core .icon-btn:hover { background: var(--bg-soft); border-color: var(--line); }
-.transport-core .icon-btn-play { background: var(--red); border-color: var(--red); }
-.transport-core .icon-btn-play:hover { background: var(--red-deep); border-color: var(--red-deep); }
-.transport-core .resume {
-  color: var(--gold-deep);
-  border-color: rgba(201, 162, 39, .55);
-  background: var(--gold-soft);
-}
 .transport-tools { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
 .tool-btn {
   width: 40px;
@@ -1375,7 +1358,7 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
 .drawer-head h2 { margin-top: 3px; font-family: var(--serif); font-size: 18px; font-weight: 600; }
 .drawer-body { min-height: 0; overflow-y: auto; padding: 18px; }
 
-.timer-top, .lottery-summary {
+.timer-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1418,13 +1401,7 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
   gap: 7px;
   margin-top: 18px;
 }
-.drawer-actions.wrap { flex-wrap: wrap; }
 .drawer-actions .btn:first-child { margin-right: auto; }
-.drawer-actions.wrap .lottery-draw { margin-left: auto; }
-
-.lottery-input { min-height: 220px; line-height: 1.7; }
-.lottery-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--ink-2); font-size: 10px; }
-.lottery-meta .hint { font-size: 9.5px; }
 
 .shortcut-grid {
   display: grid;
@@ -1530,6 +1507,25 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
   letter-spacing: -.03em;
 }
 .slide-thumb.tmpl-clock .tt-source { color: #C9A227; }
+.tt-kicker {
+  color: #A3841E;
+  font-family: var(--sans);
+  font-size: .63em;
+  font-weight: 700;
+  letter-spacing: .16em;
+}
+.tt-lottery-winner {
+  color: #C8402C;
+  font-size: 1.52em;
+  font-weight: 600;
+}
+.slide-thumb.tmpl-lottery {
+  align-items: center;
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 48%, rgba(201, 162, 39, .24), transparent 48%),
+    #FBF8F1;
+}
 
 @media (max-width: 1180px) {
   .workspace { grid-template-columns: minmax(270px, 315px) minmax(0, 1fr); }

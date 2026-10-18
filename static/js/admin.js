@@ -69,7 +69,6 @@ let templates = [];
 let slides = [];
 let songs = [];
 let playlist = { version: 3, items: [] };
-let lotteryData = { participants: [], drawn: [], remaining: [] };
 
 let selectedItemId = null;
 let initialSelectionDone = false;
@@ -83,6 +82,7 @@ let dragAfter = false;
 let playlistRevision = 0;
 let musicSeekDragging = false;
 let programHighlightKey = "";
+let lotteryControlKey = "";
 
 const overlayTimers = new WeakMap();
 let uiResolve = null;
@@ -478,16 +478,14 @@ function renderPlaylist() {
 
 function updateLiveMarkers() {
   const active = activeItem();
-  const breaking = !!st?.playlist?.breakaway;
   document.querySelectorAll(".playlist-row").forEach((row) => {
-    const live = !!active && row.dataset.itemId === active.id;
+    const live = !!active && st?.mode !== "idle" && row.dataset.itemId === active.id;
     row.classList.toggle("is-live", live);
-    row.classList.toggle("is-breakaway", live && breaking);
   });
   const selected = selectedItem();
-  const isActive = !!selected && !!active && selected.id === active.id;
+  const isActive = !!selected && !!active && selected.id === active.id && st?.mode !== "idle";
   $("selected-live").classList.toggle("hidden", !isActive);
-  $("selected-live").title = breaking ? "当前处于抽签或待命跳出状态" : "此节目正在大屏";
+  $("selected-live").title = "此节目正在大屏";
   $("preview-duty").textContent = isActive ? "大屏同步预览" : "本机预览";
 }
 
@@ -622,7 +620,6 @@ function renderSelectedPanel() {
   const item = selectedItem();
   const asset = assetFor(item);
   const hasItem = !!item && !!asset;
-  $("btn-activate-selected").disabled = !hasItem;
   $("stage-empty").classList.toggle("hidden", hasItem);
   $("preview-shell").classList.toggle("hidden", !hasItem || item?.type !== "slide");
   $("music-stage").classList.toggle("hidden", !hasItem || item?.type !== "song");
@@ -747,18 +744,6 @@ function renderSongInspector(box, item, song) {
     box.append(note);
   }
 
-  const actions = el("div", "inspector-actions");
-  const load = el("button", "btn btn-ghost btn-sm", "装填到播放器");
-  load.type = "button";
-  load.prepend(icon("fa-arrow-up-from-bracket"));
-  load.onclick = () => activateItem(item.id);
-  load.disabled = st?.playlist?.activeId === item.id;
-  const remove = el("button", "btn btn-ghost btn-sm danger", "移出列表");
-  remove.type = "button";
-  remove.prepend(icon("fa-xmark"));
-  remove.onclick = () => removePlaylistItem(item.id);
-  actions.append(load, remove);
-  box.append(actions);
 }
 
 function updateSlideName(slide, value) {
@@ -807,6 +792,7 @@ function renderSlideInspector(box, item, slide) {
   box.append(createField("页面名称", nameInput));
 
   for (const slot of template?.slots || []) {
+    if (slot.editor === "hidden") continue;
     if (slot.type === "list") {
       box.append(buildListField(slide, slot));
       continue;
@@ -819,6 +805,7 @@ function renderSlideInspector(box, item, slide) {
       if (slot.key === "title") updateRowTitle(item);
       updateSlideSlots(slide);
       if (slot.key === "programs") updateProgramHighlightControls();
+      updateLotteryControls();
     };
     box.append(createField(slot.label, control));
   }
@@ -830,18 +817,9 @@ function renderSlideInspector(box, item, slide) {
   if (slide.templateId === "program") {
     box.append(buildProgramHighlightSection(item, slide));
   }
-
-  const actions = el("div", "inspector-actions");
-  const duplicate = el("button", "btn btn-ghost btn-sm", "复制为新页");
-  duplicate.type = "button";
-  duplicate.prepend(icon("fa-copy"));
-  duplicate.onclick = () => duplicateSelectedSlide(item, slide);
-  const remove = el("button", "btn btn-ghost btn-sm danger", "移出列表");
-  remove.type = "button";
-  remove.prepend(icon("fa-xmark"));
-  remove.onclick = () => removePlaylistItem(item.id);
-  actions.append(duplicate, remove);
-  box.append(actions);
+  if (slide.templateId === "lottery") {
+    box.append(buildLotterySection(slide));
+  }
 }
 
 function buildListField(slide, slot) {
@@ -861,6 +839,7 @@ function buildListField(slide, slot) {
         slide.slots[slot.key] = items;
         updateSlideSlots(slide);
         updateProgramHighlightControls();
+        updateLotteryControls();
       };
       const remove = el("button", "mini-action");
       remove.type = "button";
@@ -873,6 +852,7 @@ function buildListField(slide, slot) {
         renderRows();
         updateSlideSlots(slide, { immediate: true });
         updateProgramHighlightControls();
+        updateLotteryControls();
       };
       row.append(input, remove);
       rows.append(row);
@@ -891,6 +871,7 @@ function buildListField(slide, slot) {
     renderRows();
     updateSlideSlots(slide, { immediate: true });
     updateProgramHighlightControls();
+    updateLotteryControls();
     rows.lastElementChild?.querySelector("input")?.focus();
   };
   const addLine = el("div", "list-row list-add-row");
@@ -949,22 +930,89 @@ function updateProgramHighlightControls() {
   head?.append(clear);
 }
 
-async function duplicateSelectedSlide(item, slide) {
-  try {
-    const duplicate = await api(`/api/slides/${encodeURIComponent(slide.id)}/duplicate`, { method: "POST" });
-    slides.push(duplicate);
-    const position = itemIndex(item.id) + 1;
-    const next = await api("/api/playlist/items", jsonOptions("POST", {
-      type: "slide",
-      refId: duplicate.id,
-      position,
-    }));
-    const inserted = next.items[position];
-    applyPlaylist(next, { select: inserted?.id || null });
-    showToast("已复制并插入到当前项之后");
-  } catch (error) {
-    showToast(error.message || "复制失败");
-  }
+function cleanLotteryNames(values) {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set();
+  return values
+    .map((value) => String(value ?? "").trim())
+    .filter((value) => value && !seen.has(value) && seen.add(value));
+}
+
+function buildLotterySection(slide) {
+  lotteryControlKey = "";
+  const section = el("section", "inspector-section lottery-controls");
+  section.id = "lottery-controls";
+  const head = el("div", "inspector-section-head");
+  head.append(el("strong", null, "抽取控制"), el("span", null, "结果实时写入当前页面"));
+  const hint = el("p", "lottery-control-hint");
+  hint.id = "lottery-control-hint";
+  const actions = el("div", "lottery-control-actions");
+  const draw = el("button", "btn btn-primary btn-sm");
+  draw.type = "button";
+  draw.id = "lottery-draw-button";
+  draw.append(icon("fa-dice"), el("span", null, "抽取一位"));
+  draw.onclick = () => drawLotteryWinner(slide);
+  const reset = el("button", "btn btn-ghost btn-sm");
+  reset.type = "button";
+  reset.id = "lottery-reset-button";
+  reset.append(icon("fa-rotate-left"), el("span", null, "重置抽取"));
+  reset.onclick = () => resetLottery(slide);
+  actions.append(draw, reset);
+  section.append(head, hint, actions);
+  requestAnimationFrame(updateLotteryControls);
+  return section;
+}
+
+function updateLotteryControls() {
+  const hint = $("lottery-control-hint");
+  const draw = $("lottery-draw-button");
+  const reset = $("lottery-reset-button");
+  if (!hint || !draw || !reset) return;
+  const item = selectedItem();
+  const slide = item?.type === "slide" ? assetFor(item) : null;
+  if (!slide || slide.templateId !== "lottery") return;
+  const participants = cleanLotteryNames(slide.slots?.participants);
+  const drawnSet = new Set(cleanLotteryNames(slide.slots?.drawn));
+  const remaining = participants.filter((name) => !drawnSet.has(name));
+  const key = JSON.stringify([slide.id, participants, [...drawnSet], slide.slots?.winner || ""]);
+  if (key === lotteryControlKey) return;
+  lotteryControlKey = key;
+  hint.textContent = participants.length
+    ? `共 ${participants.length} 人，已抽 ${participants.length - remaining.length} 人，剩余 ${remaining.length} 人。`
+    : "先在左侧「参与名单」中加入名字。";
+  draw.disabled = !remaining.length;
+  reset.disabled = !drawnSet.size && !String(slide.slots?.winner || "").trim();
+}
+
+function commitLotterySlots(slide) {
+  updateRowsForSlide(slide.id);
+  sendPreview();
+  clearTimeout(slotCommitTimers.get(slide.id));
+  slotCommitTimers.delete(slide.id);
+  ws.send({ type: "slide.update", slideId: slide.id, slots: slide.slots });
+  updateLotteryControls();
+}
+
+function drawLotteryWinner(slide) {
+  const participants = cleanLotteryNames(slide.slots?.participants);
+  const drawn = cleanLotteryNames(slide.slots?.drawn);
+  const drawnSet = new Set(drawn);
+  const remaining = participants.filter((name) => !drawnSet.has(name));
+  if (!remaining.length) return;
+  const random = new Uint32Array(1);
+  crypto.getRandomValues(random);
+  const winner = remaining[random[0] % remaining.length];
+  slide.slots.winner = winner;
+  slide.slots.drawn = [...drawn, winner];
+  commitLotterySlots(slide);
+  showToast(`抽中「${winner}」`);
+}
+
+function resetLottery(slide) {
+  slide.slots.winner = "";
+  slide.slots.drawn = [];
+  commitLotterySlots(slide);
+  showToast("抽取记录已重置");
 }
 
 function updateMusicStage() {
@@ -998,7 +1046,6 @@ function updateMusicStage() {
           : "已装填";
   }
   $("music-state-chip").textContent = stateLabel;
-  $("music-load").classList.toggle("hidden", active);
   $("music-play").disabled = !active;
   $("music-note").textContent = active
     ? "播放与切歌完全手动；切到幻灯片不会打断当前音乐。"
@@ -1024,9 +1071,7 @@ function updateMusicStage() {
 
 function setPlaybackIcon() {
   const playing = st?.song?.status === "playing" && !!st?.song?.id;
-  $("transport-play-icon").className = `fa-solid ${playing ? "fa-pause" : "fa-play"}`;
-  $("transport-play").disabled = !st?.song?.id;
-  $("transport-play").setAttribute("aria-label", playing ? "暂停当前音乐" : "播放当前音乐");
+  $("music-play").setAttribute("aria-label", playing ? "暂停当前音乐" : "播放当前音乐");
 }
 
 function togglePlayback() {
@@ -1059,26 +1104,17 @@ const volumeSlider = bindSlider($("volume-slider"), {
 
 function updateStageStatus() {
   const active = activeItem();
-  const breaking = st?.playlist?.breakaway || null;
+  const standby = !!active && st?.mode === "idle";
   let status = "待命";
   let meta = "尚未上屏";
   let live = false;
 
-  if (st?.blackout) {
-    status = "已熄屏";
-    meta = active ? `队列 ${st.playlist.index + 1}/${st.playlist.total} · 画面隐藏` : "大屏画面已隐藏";
-    live = !!active;
-  } else if (breaking) {
-    status = `跳出：${breaking.label || "临时画面"}`;
-    meta = active ? `队列 ${st.playlist.index + 1}/${st.playlist.total} · 原位置已保留` : "原队列位置已保留";
-    live = true;
+  if (standby) {
+    status = "待命";
+    meta = `队列 ${st.playlist.index + 1}/${st.playlist.total} 已保留`;
   } else if (active) {
     status = itemTitle(active);
     meta = `队列 ${st.playlist.index + 1}/${st.playlist.total} · ${active.type === "song" ? "音乐" : templateName(assetFor(active)?.templateId)}`;
-    live = true;
-  } else if (st?.mode === "lottery") {
-    status = st.lottery.status === "winner" ? `抽中：${st.lottery.winner || "—"}` : "抽签进行中";
-    meta = "临时现场画面";
     live = true;
   }
 
@@ -1086,23 +1122,18 @@ function updateStageStatus() {
   $("stage-status").textContent = status;
   $("stage-status-meta").textContent = meta;
   top.classList.toggle("live", live);
-  top.classList.toggle("breakaway", !!breaking);
-  top.classList.toggle("black", !!st?.blackout);
 
   const now = $("transport-now-dot").parentElement;
   $("transport-now-title").textContent = status;
   $("transport-now-meta").textContent = active
-    ? `第 ${st.playlist.index + 1} / ${st.playlist.total} 项 · ${itemMeta(active)}`
+    ? standby
+      ? `第 ${st.playlist.index + 1} / ${st.playlist.total} 项 · 双击恢复`
+      : `第 ${st.playlist.index + 1} / ${st.playlist.total} 项 · ${itemMeta(active)}`
     : meta;
-  now.classList.toggle("live", live && !breaking);
-  now.classList.toggle("breakaway", !!breaking);
-  now.classList.toggle("black", !!st?.blackout);
+  now.classList.toggle("live", live);
 
   $("transport-prev").disabled = !playlist.items.length;
   $("transport-next").disabled = !playlist.items.length;
-  $("transport-resume").classList.toggle("hidden", !breaking);
-  $("tool-blackout").classList.toggle("active", !!st?.blackout);
-  $("blackout-icon").className = `fa-solid ${st?.blackout ? "fa-eye" : "fa-eye-slash"}`;
   setPlaybackIcon();
   updateLiveMarkers();
   updateProgramHighlightControls();
@@ -1157,86 +1188,14 @@ function setTimerDuration(seconds) {
   ws.send({ type: "timer.set", duration: value });
 }
 
-function parsedLotteryNames() {
-  return $("lottery-names").value
-    .split(/\r?\n/)
-    .map((name) => name.trim())
-    .filter(Boolean);
-}
-
-function renderLottery() {
-  const lottery = st?.lottery || { status: "idle", winner: null };
-  const rolling = lottery.status === "rolling";
-  const winner = lottery.winner || lotteryData.drawn.at(-1) || null;
-  const remaining = lotteryData.remaining.length;
-  $("lottery-count").textContent = `${remaining} 人待抽`;
-  $("lottery-count").className = `status-pill ${rolling ? "live" : remaining ? "gold" : "neutral"}`;
-  $("lottery-remaining").textContent = `待抽 ${remaining} 人 · 已抽 ${lotteryData.drawn.length} 人`;
-  $("lottery-last").textContent = `最近：${winner || "—"}`;
-  $("lottery-names").disabled = rolling;
-  $("lottery-save").disabled = rolling;
-  $("lottery-reset").disabled = rolling || !lotteryData.drawn.length;
-  $("lottery-draw").querySelector("span").textContent = rolling
-    ? "停止并揭晓"
-    : winner && remaining
-      ? "再抽一次"
-      : "开始抽取";
-  $("lottery-draw").disabled = !rolling && remaining === 0;
-  $("lottery-close").classList.toggle("hidden", st?.mode !== "lottery");
-}
-
-async function refreshLottery({ fillText = false } = {}) {
-  lotteryData = await api("/api/lottery");
-  if (fillText) $("lottery-names").value = lotteryData.participants.join("\n");
-  renderLottery();
-}
-
-async function saveLottery({ quiet = false } = {}) {
-  const names = parsedLotteryNames();
-  $("lottery-save").disabled = true;
-  try {
-    lotteryData = await api("/api/lottery", jsonOptions("PUT", { participants: names }));
-    $("lottery-names").value = lotteryData.participants.join("\n");
-    $("lottery-msg").textContent = quiet ? "" : `已保存 ${lotteryData.participants.length} 个名字`;
-    $("lottery-msg").classList.toggle("ok", !quiet);
-    renderLottery();
-    return true;
-  } catch (error) {
-    $("lottery-msg").textContent = error.message || "保存失败";
-    $("lottery-msg").classList.remove("ok");
-    return false;
-  } finally {
-    $("lottery-save").disabled = false;
-  }
-}
-
-async function handleLotteryDraw() {
-  if (st?.lottery?.status === "rolling") {
-    ws.send({ type: "lottery.stop" });
-    return;
-  }
-  const names = parsedLotteryNames();
-  if (names.join("\u0001") !== lotteryData.participants.join("\u0001")) {
-    if (!(await saveLottery({ quiet: true }))) return;
-  }
-  if (!lotteryData.remaining.length) {
-    $("lottery-msg").textContent = "没有待抽名字，请先补充名单或清空记录";
-    return;
-  }
-  $("lottery-msg").textContent = "";
-  ws.send({ type: "lottery.start" });
-}
-
 function openDrawer(name) {
   closeAllDrawers();
   openOverlay($(`${name}-mask`));
   if (name === "timer") renderTimer();
-  if (name === "lottery") renderLottery();
 }
 
 function closeAllDrawers() {
   closeOverlay($("timer-mask"));
-  closeOverlay($("lottery-mask"));
 }
 
 function resetInsertState(position) {
@@ -1592,18 +1551,16 @@ async function submitInsert() {
 }
 
 async function refreshResources() {
-  const [nextTemplates, nextSlides, nextSongs, nextPlaylist, nextLottery] = await Promise.all([
+  const [nextTemplates, nextSlides, nextSongs, nextPlaylist] = await Promise.all([
     api("/api/templates"),
     api("/api/slides"),
     api("/api/songs"),
     api("/api/playlist"),
-    api("/api/lottery"),
   ]);
   templates = nextTemplates;
   slides = nextSlides;
   songs = nextSongs;
   playlist = nextPlaylist;
-  lotteryData = nextLottery;
   if (!selectedItemId || !playlistItemById(selectedItemId)) {
     selectedItemId = playlistItemById(st?.playlist?.activeId || null)?.id
       || playlist.items[0]?.id
@@ -1613,8 +1570,6 @@ async function refreshResources() {
   renderPlaylist();
   updateSelectionClasses();
   renderSelectedPanel();
-  $("lottery-names").value = lotteryData.participants.join("\n");
-  renderLottery();
   updateStageStatus();
 }
 
@@ -1649,10 +1604,10 @@ function onState(reason, state) {
   }
   syncSlideFromState(state);
   renderTimer();
-  renderLottery();
   updateStageStatus();
   updateMusicStage();
   updateProgramHighlightControls();
+  updateLotteryControls();
   if (reason === "playlist-config") {
     refreshPlaylistFromServer();
   }
@@ -1665,7 +1620,7 @@ function isTypingTarget(target) {
 }
 
 function closeTopOverlay() {
-  for (const mask of [$("help-mask"), $("insert-mask"), $("lottery-mask"), $("timer-mask")]) {
+  for (const mask of [$("help-mask"), $("insert-mask"), $("timer-mask")]) {
     if (overlayOpen(mask)) {
       closeOverlay(mask);
       return true;
@@ -1715,24 +1670,9 @@ document.addEventListener("keydown", (event) => {
     moveSelected(1);
     return;
   }
-  if (event.altKey && event.key.toLowerCase() === "r") {
-    event.preventDefault();
-    if (st?.playlist?.breakaway) ws.send({ type: "stage.resume" });
-    return;
-  }
-  if (event.altKey && event.key.toLowerCase() === "b") {
-    event.preventDefault();
-    ws.send({ type: "stage.blackout", on: !st?.blackout });
-    return;
-  }
   if (event.altKey && event.key.toLowerCase() === "t") {
     event.preventDefault();
     openDrawer("timer");
-    return;
-  }
-  if (event.altKey && event.key.toLowerCase() === "l") {
-    event.preventDefault();
-    openDrawer("lottery");
     return;
   }
   if (event.altKey && event.key.toLowerCase() === "n") {
@@ -1766,7 +1706,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-$("btn-add-item").onclick = () => openInsertDialog();
 $("btn-shortcuts").onclick = () => openOverlay($("help-mask"));
 $("help-close").onclick = () => closeOverlay($("help-mask"));
 $("help-ok").onclick = () => closeOverlay($("help-mask"));
@@ -1774,34 +1713,14 @@ $("help-mask").addEventListener("click", (event) => {
   if (event.target === $("help-mask")) closeOverlay($("help-mask"));
 });
 
-$("btn-activate-selected").onclick = () => {
-  if (selectedItemId) activateItem(selectedItemId);
-};
 $("btn-toggle-inspector").onclick = () => $("inspector-pane").classList.toggle("open");
 $("btn-close-inspector").onclick = () => $("inspector-pane").classList.remove("open");
 
 $("transport-prev").onclick = () => ws.send({ type: "stage.prev" });
 $("transport-next").onclick = () => ws.send({ type: "stage.next" });
-$("transport-resume").onclick = () => ws.send({ type: "stage.resume" });
-$("transport-play").onclick = togglePlayback;
 $("music-play").onclick = togglePlayback;
-$("music-load").onclick = () => {
-  if (selectedItem()?.type === "song") activateItem(selectedItem().id);
-};
-$("playlist-stop").onclick = async () => {
-  if (!playlist.items.length) return;
-  const ok = await uiDialog({
-    title: "停止队列",
-    body: "大屏会回到待命，当前音乐也会卸载。播放列表本身会保留。",
-    okText: "停止",
-    danger: true,
-  });
-  if (ok) ws.send({ type: "playlist.stop" });
-};
 
 $("tool-timer").onclick = () => openDrawer("timer");
-$("tool-lottery").onclick = () => openDrawer("lottery");
-$("tool-blackout").onclick = () => ws.send({ type: "stage.blackout", on: !st?.blackout });
 $("tool-standby").onclick = () => ws.send({ type: "stage.standby" });
 
 $("timer-close").onclick = () => closeOverlay($("timer-mask"));
@@ -1823,32 +1742,6 @@ $("timer-start").onclick = () => {
 $("timer-pause").onclick = () => ws.send({ type: "timer.pause" });
 $("timer-reset").onclick = () => ws.send({ type: "timer.reset" });
 setInterval(renderTimer, 250);
-
-$("lottery-close-drawer").onclick = () => closeOverlay($("lottery-mask"));
-$("lottery-mask").addEventListener("click", (event) => {
-  if (event.target === $("lottery-mask")) closeOverlay($("lottery-mask"));
-});
-$("lottery-save").onclick = () => saveLottery();
-$("lottery-draw").onclick = handleLotteryDraw;
-$("lottery-close").onclick = () => {
-  ws.send({ type: "lottery.close" });
-  if (st?.playlist?.breakaway) ws.send({ type: "stage.resume" });
-};
-$("lottery-reset").onclick = async () => {
-  const ok = await uiDialog({
-    title: "清空抽签记录",
-    body: "所有已抽中的人会重新回到抽取池，名单本身不会改变。",
-    okText: "清空",
-    danger: true,
-  });
-  if (!ok) return;
-  try {
-    lotteryData = await api("/api/lottery/reset", { method: "POST" });
-    renderLottery();
-  } catch (error) {
-    showToast(error.message || "清空失败");
-  }
-};
 
 $("insert-close").onclick = closeInsertDialog;
 $("insert-cancel").onclick = closeInsertDialog;

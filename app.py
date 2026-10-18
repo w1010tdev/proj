@@ -46,10 +46,6 @@ class SlidePatch(BaseModel):
     slots: Optional[dict] = None
 
 
-class LotteryIn(BaseModel):
-    participants: list[str] = Field(default_factory=list)
-
-
 class PlaylistItemIn(BaseModel):
     id: Optional[str] = None
     type: str
@@ -209,21 +205,6 @@ async def api_delete_song(sid: str):
     return {"ok": True}
 
 
-@app.get("/api/lottery")
-async def api_lottery():
-    return store.get_lottery()
-
-
-@app.put("/api/lottery")
-async def api_update_lottery(body: LotteryIn):
-    return store.set_lottery_participants(body.participants)
-
-
-@app.post("/api/lottery/reset")
-async def api_reset_lottery():
-    return store.reset_lottery_draws()
-
-
 @app.get("/api/playlist")
 async def api_playlist():
     return store.get_playlist()
@@ -306,15 +287,10 @@ def clear_song_slot() -> None:
                   "volume": state.song["volume"]}
 
 
-def stop_lottery() -> None:
-    state.lottery = {"status": "idle", "pool": [], "winner": None}
-
-
 def activate_slide(slide: dict, clear_song: bool = True) -> None:
     state.slide = dict(slide)
     state.highlight = slide.get("highlight", -1)
     state.mode = "slide"
-    stop_lottery()
     if clear_song:
         clear_song_slot()
     state.bump()
@@ -349,7 +325,6 @@ def start_timer_task() -> None:
 
 def clear_playlist_runtime() -> None:
     state.playlist["activeId"] = None
-    state.playlist["breakaway"] = None
 
 
 def find_playlist_item(item_id: Optional[str]) -> Optional[dict]:
@@ -357,29 +332,6 @@ def find_playlist_item(item_id: Optional[str]) -> Optional[dict]:
         (item for item in store.get_playlist()["items"] if item["id"] == item_id),
         None,
     )
-
-
-def begin_breakaway(kind: str, label: str, keep_audio: bool = True) -> Optional[dict]:
-    """保留队列游标；抽签或待命结束后可原路返回。"""
-    if not state.playlist["activeId"]:
-        return None
-    existing = state.playlist.get("breakaway")
-    if existing:
-        existing["kind"] = kind
-        existing["label"] = label
-        existing["keepAudio"] = bool(keep_audio and existing.get("keepAudio", True))
-    else:
-        state.playlist["breakaway"] = {
-            "kind": kind,
-            "label": label,
-            "keepAudio": bool(keep_audio),
-            "songWasPlaying": state.song["status"] == "playing",
-            "songBefore": dict(state.song),
-            "songEnded": False,
-        }
-    if not keep_audio and state.song["status"] == "playing":
-        state.song["status"] = "paused"
-    return state.playlist["breakaway"]
 
 
 def activate_playlist_item(item: dict) -> bool:
@@ -396,7 +348,6 @@ def activate_playlist_item(item: dict) -> bool:
         state.mode = "song"
         state.slide = None
         state.highlight = -1
-        stop_lottery()
         state.song.update(id=song["id"], file=song["file"], title=song["title"],
                           artist=song["artist"],
                           status="loaded",
@@ -404,7 +355,6 @@ def activate_playlist_item(item: dict) -> bool:
                           duration=0.0)
         state.bump()
     state.playlist["activeId"] = item["id"]
-    state.playlist["breakaway"] = None
     return True
 
 
@@ -434,68 +384,18 @@ async def advance_playlist(step: int, wrap: bool = True) -> None:
 
 def sync_playlist_runtime() -> None:
     data = store.get_playlist()
+    had_active = state.playlist["activeId"] is not None
     active = next(
         (item for item in data["items"] if item["id"] == state.playlist["activeId"]),
         None,
     )
     if not active:
         clear_playlist_runtime()
-
-
-async def resume_playlist() -> None:
-    """退出临时画面，恢复队列当前条目。"""
-    item = find_playlist_item(state.playlist["activeId"])
-    if not item:
-        clear_playlist_runtime()
-        state.mode = "idle"
-        state.slide = None
-        state.highlight = -1
-        stop_lottery()
-        state.bump()
-        await emit("standby")
-        return
-    breakaway = state.playlist.get("breakaway") or {}
-    song_ended = bool(breakaway.get("songEnded"))
-    song_was_playing = bool(breakaway.get("songWasPlaying"))
-    song_before = breakaway.get("songBefore") or {}
-    state.playlist["breakaway"] = None
-    if item["type"] == "song":
-        song = store.get_song(item["refId"])
-        if not song:
-            clear_playlist_runtime()
-            return
-        state.mode = "song"
-        state.slide = None
-        state.highlight = -1
-        stop_lottery()
-        if state.song["id"] != song["id"]:
-            if song_before.get("id") == song["id"]:
-                state.song.update(song_before)
-                if song_was_playing and not song_ended:
-                    state.song["status"] = "playing"
-            else:
-                state.song.update(
-                    id=song["id"], file=song["file"], title=song["title"],
-                    artist=song["artist"], status="loaded", position=0.0,
-                    duration=0.0,
-                )
-        elif song_was_playing and not song_ended:
-            state.song["status"] = "playing"
-        elif not song_ended:
-            state.song["status"] = "loaded"
-        state.bump()
-        await emit("resume")
-        return
-    slide = store.get_slide(item["refId"])
-    if not slide:
-        clear_playlist_runtime()
-        return
-    # 待命会暂停音乐；恢复队列时只恢复播放状态，不重置播放进度。
-    if (state.song["id"] == song_before.get("id")
-            and song_was_playing and not song_ended):
-        state.song["status"] = "playing"
-    activate_slide(slide, clear_song=False)
-    await emit("resume")
+        if had_active:
+            state.mode = "idle"
+            state.slide = None
+            state.highlight = -1
+            clear_song_slot()
 
 
 async def handle(msg: dict) -> None:
@@ -563,87 +463,17 @@ async def handle(msg: dict) -> None:
 
     elif t == "stage.prev" or t == "stage.next":
         step = -1 if t == "stage.prev" else 1
-        if state.playlist.get("breakaway"):
-            state.playlist["breakaway"] = None
         if store.get_playlist()["items"]:
             await advance_playlist(step)
 
     elif t == "stage.standby":
-        queue_active = bool(state.playlist["activeId"])
-        if queue_active:
-            begin_breakaway("standby", "待命", keep_audio=False)
-        else:
-            clear_playlist_runtime()
         state.mode = "idle"
         state.slide = None
         state.highlight = -1
-        stop_lottery()
-        if not queue_active:
-            clear_song_slot()
-        state.bump()
-        await emit("breakaway" if queue_active else "standby")
-
-    elif t == "stage.resume":
-        await resume_playlist()
-
-    elif t == "playlist.stop":
-        clear_playlist_runtime()
-        state.mode = "idle"
-        state.slide = None
-        state.highlight = -1
-        stop_lottery()
-        clear_song_slot()
-        state.bump()
-        await emit("playlist-end")
-
-    elif t == "stage.blackout":
-        state.blackout = bool(msg.get("on"))
-        state.bump()
-        await emit("blackout")
-
-    elif t == "lottery.start":
-        current = store.get_lottery()
-        if not current["remaining"]:
-            return
-        keep_audio = msg.get("keepAudio", True)
-        if state.playlist["activeId"]:
-            begin_breakaway("lottery", "临时抽签", keep_audio=bool(keep_audio))
-        if not keep_audio and state.song["status"] == "playing":
+        if state.song["status"] == "playing":
             state.song["status"] = "paused"
-        state.mode = "lottery"
-        state.slide = None
-        state.highlight = -1
-        state.lottery = {
-            "status": "rolling",
-            "pool": current["remaining"],
-            "winner": None,
-        }
         state.bump()
-        await emit("lottery")
-
-    elif t == "lottery.stop":
-        if state.mode != "lottery" or state.lottery["status"] != "rolling":
-            return
-        winner = store.draw_lottery()
-        if not winner:
-            state.lottery = {"status": "idle", "pool": [], "winner": None}
-            state.bump()
-            await emit("lottery")
-            return
-        state.lottery["status"] = "winner"
-        state.lottery["winner"] = winner
-        state.bump()
-        await emit("lottery")
-
-    elif t == "lottery.close":
-        if state.mode != "lottery":
-            return
-        state.mode = "idle"
-        state.slide = None
-        state.highlight = -1
-        stop_lottery()
-        state.bump()
-        await emit("lottery")
+        await emit("standby")
 
     elif t == "playlist.activate":
         item = find_playlist_item(msg.get("itemId"))
@@ -702,8 +532,6 @@ async def handle(msg: dict) -> None:
         state.song["duration"] = d
         if msg.get("ended"):
             state.song["status"] = "stopped"
-            if state.playlist.get("breakaway"):
-                state.playlist["breakaway"]["songEnded"] = True
             state.bump()
             await emit("ended")
         else:

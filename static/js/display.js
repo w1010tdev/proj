@@ -1,6 +1,6 @@
 // 大屏页面逻辑：渲染状态 + 本地音频播放 + 进度回传
 import { connectWs } from "./ws.js";
-import { cleanupTemplate, renderTemplate } from "./templates.js";
+import { cleanupTemplate, renderTemplate, renderers } from "./templates.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,12 +10,9 @@ const coverWrap = $("cover-wrap"), coverImg = $("cover-img");
 const barFill = $("bar-fill"), tNow = $("t-now"), tTotal = $("t-total");
 const unlockEl = $("unlock");
 const timerOverlay = $("timer-overlay"), timerDigits = $("timer-digits");
-const blackoutEl = $("blackout");
-const lotteryStage = $("lottery-stage");
-const lotteryName = $("lottery-name"), lotteryNote = $("lottery-note");
 const screens = {
   song: $("screen-song"), slide: $("screen-slide"),
-  lottery: $("screen-lottery"), idle: $("screen-idle"),
+  idle: $("screen-idle"),
 };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const previewMode = new URLSearchParams(location.search).has("preview");
@@ -33,8 +30,6 @@ let lyricRaf = 0; // 切句轮询句柄（rAF 读 currentTime，精度远高于 
 let lastSeq = 0;
 let audioEnded = false;
 let timerOffset = 0;
-let lotteryRoll = 0;
-let lotteryRollKey = "";
 let ws = null;
 
 let slideRoot = null, slideEls = null, slideKey = "";
@@ -86,50 +81,6 @@ function renderTimer() {
     t.status === "ended" ? "时间到" : t.status === "paused" ? "计时暂停" : "环节倒计时";
 }
 setInterval(renderTimer, 200);
-
-// ---------- 现场抽签 ----------
-function stopLotteryRoll() {
-  clearInterval(lotteryRoll);
-  lotteryRoll = 0;
-}
-
-function renderLottery(s) {
-  if (s.mode !== "lottery") {
-    stopLotteryRoll();
-    lotteryRollKey = "";
-    return;
-  }
-  const lot = s.lottery;
-  const key = `${lot.status}\u0001${lot.winner || ""}\u0001${(lot.pool || []).join("\u0001")}`;
-  if (key === lotteryRollKey) return;
-  lotteryRollKey = key;
-  stopLotteryRoll();
-  lotteryStage.classList.toggle("rolling", lot.status === "rolling");
-  lotteryStage.classList.toggle("revealed", lot.status === "winner");
-
-  if (lot.status === "rolling") {
-    const pool = lot.pool || [];
-    if (!pool.length) {
-      lotteryName.textContent = "准备中";
-      lotteryNote.textContent = "等待名单";
-      return;
-    }
-    let i = Math.floor(Math.random() * Math.max(1, pool.length));
-    const paint = () => {
-      lotteryName.textContent = pool[i % pool.length] || "准备中";
-      i += 1;
-    };
-    paint();
-    lotteryNote.textContent = `${pool.length} 个名字在跳动 · 准备揭晓`;
-    lotteryRoll = setInterval(paint, 72);
-  } else if (lot.status === "winner") {
-    lotteryName.textContent = lot.winner || "—";
-    lotteryNote.textContent = "恭喜，结果已锁定";
-  } else {
-    lotteryName.textContent = "准备中";
-    lotteryNote.textContent = "等待控制台开始抽取";
-  }
-}
 
 // ---------- 音频 ----------
 function ensureAudio() {
@@ -481,6 +432,11 @@ function patchSlide(s) {
     applyHighlight(s.slide.highlight);
     return;
   }
+  const renderer = renderers[s.slide.templateId];
+  if (typeof renderer?.patch === "function") {
+    renderer.patch(s.slide, slideEls);
+    return;
+  }
   for (const [k, v] of Object.entries(s.slide.slots)) {
     const target = slideEls[k];
     if (target) {
@@ -558,9 +514,7 @@ function onState(reason, s) {
   st = s;
   lastSeq = s.seq;
   timerOffset = Date.now() - (s.timer?.now || Date.now());
-  blackoutEl.classList.toggle("hidden", !s.blackout);
   renderTimer();
-  renderLottery(s);
   screens.song.classList.toggle("playing", s.song.status === "playing");
   screens.song.classList.toggle("has-song", !!s.song.id);
 
@@ -593,14 +547,6 @@ function onState(reason, s) {
       });
     } else if (reason === "volume") {
       audio.volume = s.song.volume;
-    } else if (["breakaway", "resume", "lottery"].includes(reason)) {
-      // 临时画面与音频解耦：画面切走时是否继续播放完全由 command 状态决定。
-      if (s.song.status === "playing") {
-        if (unlocked) audio.play().catch(() => {});
-        else pendingPlay = true;
-      } else {
-        audio.pause();
-      }
     } else if (reason === "ended" || reason === "error") {
       audioEnded = true;
     }
@@ -618,9 +564,6 @@ function onState(reason, s) {
     unlockEl.classList.add("hidden"); // 幻灯片不需要解锁，别挡画面
     if (reason === "apply" || reason === "restore" || !slideRoot) buildSlide(s);
     else patchSlide(s);
-  } else if (s.mode === "lottery") {
-    showScreen("lottery");
-    unlockEl.classList.add("hidden");
   } else {
     showScreen("idle");
     unlockEl.classList.add("hidden");
@@ -644,7 +587,6 @@ if (previewMode) {
   document.body.classList.add("preview");
   unlockEl.classList.add("hidden");
   timerOverlay.classList.add("hidden");
-  blackoutEl.classList.add("hidden");
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin) return;
     if (e.data?.type === "preview-slide" && e.data.slide) {

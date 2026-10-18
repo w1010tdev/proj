@@ -5,9 +5,9 @@
 ## Project Overview
 
 - 管理台（`static/admin.html` + `admin.js`）：单页导播工作台。左侧唯一播放列表，中间选中项预览/音乐控制，右侧内容编辑，底部常驻现场控制。
-- 大屏（`static/display.html` + `display.js`）：只渲染状态；本地播放音频 + LRC 歌词滚动；渲染幻灯片模板、倒计时、抽签结果和熄屏遮罩。
+- 大屏（`static/display.html` + `display.js`）：只渲染状态；本地播放音频 + LRC 歌词滚动；渲染幻灯片模板、倒计时和待命屏。
 - 后端：REST（内容 CRUD + 上传 + 播放列表编排）+ WebSocket（运行时控制与状态广播）。
-- 运行时状态不持久化；内容（幻灯片/歌曲/版式/抽签/播放列表）变更即写盘 `data/*.json`，媒体落盘 `media/`。
+- 运行时状态不持久化；内容（幻灯片/歌曲/版式/播放列表）变更即写盘 `data/*.json`，媒体落盘 `media/`。
 
 ## Architecture & Data Flow
 
@@ -22,17 +22,16 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 - **状态流**：每次变更 → 就地改 `ShowState` → `bump()`（seq++）→ `emit(reason)` 广播全量快照。REST `/api/state` 是纯拉取，不广播。
 - **选中与上屏解耦**：管理台 `selectedItemId` 只属于当前浏览器页面，单击列表项仅切换中央预览和右侧编辑器；服务端 `playlist.activeId` 才代表真实上屏/当前音乐。双击幻灯片才 `playlist.activate`，双击音乐只装填为 `loaded`，不自动播放。
 - **手动播放**：v3 没有 `autoPlay`、自动切歌或幻灯片自动推进。`song.progress ended` 只把歌曲标成 `stopped`，当前条目保持不变。
-- **画面与音频解耦**：`mode` 只描述当前屏幕；`song` 可以独立继续播放。激活幻灯片不会清空当前歌曲；播放、暂停、进度和音量由底部/音乐控制台显式操作。
+- **画面与音频解耦**：`mode` 只描述当前屏幕；`song` 可以独立继续播放。激活幻灯片不会清空当前歌曲；播放、暂停、进度和音量由中央音乐控制台或 Space 显式操作。
 - **唯一导播列表**：`playlist.items` 是唯一顺序，v3 条目仅为 `{id,type:"song"|"slide",refId}`。管理台在头尾和每两项之间提供插入点，插入后只选中、不上屏。
-- **临时跳出**：`lottery.start` 或 `stage.standby` 时保留 `activeId` 并设置 `playlist.breakaway`；`stage.resume` 恢复当前条目和必要音频状态。`playlist.stop` 才真正清空当前队列位置。
 - **WS 协议**（`app.py handle()`）：
   - 客户端首条必须 `{"type":"hello","role":"admin"|"display"}`，默认 display；服务端回 restore 全量快照。
-  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`、`stage.prev`、`stage.next`、`stage.standby`、`stage.resume`、`stage.blackout{on}`、`playlist.activate{itemId}`、`playlist.stop`、`timer.*`、`lottery.start{keepAudio?}`、`lottery.stop`、`lottery.close`、`song.progress{...}`、`song.error`。
-  - v2 的 `song.select`、`slide.apply`、`stage.tempSlide`、`playlist.auto` 已移除；未知 type 静默忽略。
-  - 服务端→客户端：`state`（reason: restore|select|play|pause|seek|volume|apply|resume|update|highlight|standby|breakaway|blackout|playlist|playlist-config|playlist-end|timer|lottery|ended|error）+ `progress`/`ended`。
-- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"lottery"|"idle", blackout, timer:{…}, lottery:{…}, playlist:{activeId,index,total,running,breakaway}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`，store 中的 slide 另存持久化副本。
+  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{...}`、`song.error`。
+  - v2 的 `song.select`、`slide.apply`、`stage.tempSlide`、`playlist.auto`，以及旧熄屏/独立抽签/跳出恢复路径均已移除；未知 type 静默忽略。
+  - 服务端→客户端：`state`（reason: restore|select|play|pause|seek|volume|apply|update|highlight|standby|playlist|playlist-config|timer|ended|error）+ `progress`/`ended`。
+- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`，store 中的 slide 另存持久化副本。
 - 播放列表 v3 在 `data/playlist.json`；整体 GET/PUT 之外支持 `/api/playlist/items` 插入/删除、`/api/playlist/pages` 原子新建页面并插入、`/api/playlist/order` 重排。v2 的 `autoPlay`/`duration` 在启动迁移时丢弃，但保留 item id、引用与顺序。
-- 抽签名单和已抽记录在 `data/lottery.json`；`PUT /api/lottery` 更新名单，`POST /api/lottery/reset` 清空已抽记录。
+- 随机抽人已并入幻灯片模板：名单、当前结果、已抽名单分别存在 slide slots 的 `participants`、`winner`、`drawn` 中；`winner`/`drawn` 由右侧抽取控制维护，不显示为普通编辑字段。
 
 ## Key Directories
 
@@ -41,7 +40,7 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 | `app.py` | FastAPI 入口：REST 路由、WS handler、静态挂载、计时任务 |
 | `state.py` | `ShowState`（内存事实源）+ `Hub`（WS 连接/定向广播）+ `emit()` |
 | `store.py` | `Store`：JSON 原子读写、id 生成、上传落盘、内置版式、播放列表 v3 |
-| `data/` | `slides.json`、`songs.json`、`templates.json`、`lottery.json`、`playlist.json` |
+| `data/` | `slides.json`、`songs.json`、`templates.json`、`playlist.json` |
 | `media/` | `songs/`、`covers/`、`lrcs/`，文件名 = 歌曲 id + 扩展名 |
 | `static/` | `admin.html` / `display.html` + `css/` + `js/` |
 | `static/js/slides/` | 模板注册表与单模板模块；clock 自带 `destroy()` |
@@ -78,19 +77,19 @@ python -m py_compile app.py state.py store.py
 - **播放列表性能**：`renderPlaylist()` 用签名缓存，WS 的进度/状态广播只更新类名，不重建列表；缩略图不建 iframe、不启动模板定时器，行使用 `content-visibility:auto`。
 - **编辑防抖**：页面名 220ms 合并；槽位提交按 slide id 保存单个计时器，避免每次输入创建新 debounce。编辑器不随每次 state 重建，防止焦点丢失。
 - **滑块**：`bindSlider(root,{onInput,onChange})` 使用 pointer events；拖动只改本地视觉，松手才发 WS，支持方向键。
-- **错误处理**：非关键 `try/catch` 静默；上传/插入错误显示在插入弹窗；删除或停止走 `uiDialog` 确认。
+- **错误处理**：非关键 `try/catch` 静默；上传/插入错误显示在插入弹窗；移出播放列表走 `uiDialog` 确认。
 - **大屏 diff**：`buildSlide` 全量重建，`patchSlide` 增量更新；program 模板用标题 + 节目列表 key 决定是否重建；其余模板按 slot key 改 `textContent`；高亮只动 `.current/.dim`。
 - **歌词**：全部歌词行常驻一条 `.lyric-track`，每行按最大字号预排版，仅用 `transform: scale()` 换档，避免换行跳动；窗口缩放先无过渡重排再定位。
 - **模板清理**：模板 `build()` 如需定时器，返回 `{root,els,destroy}`；`templates.js` 的 `cleanupTemplate()` 调用当前 `destroy`。不要让 clock 这类模板自己维护全局计时器。
-- **动效**：管理台选中用金色、上屏用朱红、跳出用鎏金；进入/强调用 `--spring-soft`，位移/淡出用 `--ease-out`。尊重 `prefers-reduced-motion`。
-- **UI 文案**：队列外没有“临时幻灯片”；需要临时内容就直接插入播放列表并选中。抽签/待命仍可“返回队列”。
+- **动效**：管理台选中用金色、上屏用朱红；进入/强调用 `--spring-soft`，位移/淡出用 `--ease-out`。尊重 `prefers-reduced-motion`。
+- **UI 文案**：队列外没有“临时幻灯片”；需要临时内容就直接插入播放列表并选中。待命保留 queue cursor，双击原条目即恢复。
 
 ## Important Files
 
 - `app.py` — REST 路由 + WS `handle()`（协议权威定义）+ `timer_task`。
 - `state.py` — `ShowState` 字段、`snapshot()`、`Hub.broadcast`、`emit()`。
 - `store.py` — `Store` 方法、`DEFAULT_TEMPLATES`、播放列表 v3 归一化、`_save()` 原子写盘。
-- `static/js/admin.js` — 单页工作台全部逻辑：列表/插槽、选中预览、编辑、音乐控制、导入、计时、抽签、快捷键。
+- `static/js/admin.js` — 单页工作台全部逻辑：列表/插槽、选中预览、编辑、音乐控制、导入、计时、随机抽人模板控制、快捷键。
 - `static/js/display.js` — 大屏状态、音频、歌词、锁屏、进度回传和幻灯片增量更新。
 - `static/js/templates.js` — `renderTemplate()` 与 `cleanupTemplate()`。
 - `static/js/slides/*.js` — 每个模板的独立 DOM 构建函数；`registry.js` 同时登记 `renderers` 与 `thumbnailKinds`。
@@ -113,7 +112,7 @@ python -m py_compile app.py state.py store.py
   - 音乐装填后为 `loaded`，按播放才 `playing`；结束不回退当前队列项。
   - 每个插入点都打开同一插入流程；插入后自动选中但不上屏；移除后顺序恢复。
   - 幻灯片非上屏编辑只改预览；上屏中的编辑才实时广播。
-  - 计时/抽签抽屉、待命、返回队列、熄屏、项目移除确认。
+  - 计时抽屉、待命后双击恢复、随机抽人连续抽取与重置、项目移除确认。
   - 1920×1080、1366×768（必要时 1024 宽）无横向溢出。
 - **已知坑**：
   - `GET /api/slides/{sid}` 不存在（405）；单条读取用列表 + find（歌曲有 GET-by-id）。
@@ -123,7 +122,6 @@ python -m py_compile app.py state.py store.py
   - `app.on_event("startup")` 在新版 FastAPI 已弃用。
   - `/display?preview=1` 不连接 WS，靠 admin `postMessage` 推单张幻灯片；不要接回广播。
   - 计时后台任务必须先取消旧任务，避免重复结束广播。
-  - `playlist.breakaway` 期间不要用 `playlist.activate` 代替 `stage.resume`；否则会丢失原队列游标。
   - 模板定时器必须接 `renderTemplate()`/`cleanupTemplate()`；缩略图侧绝不能调用模板 `build()`。
   - Font Awesome 本地路径必须保留 `static/vendor/fontawesome/webfonts/`，否则图标会变成空按钮。
   - `data/slides.json`、`data/playlist.json` 是用户真实内容，测试改动必须还原。
