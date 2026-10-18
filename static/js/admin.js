@@ -1152,6 +1152,12 @@ function syncTimerState(timer) {
   renderTimer();
 }
 
+function markTimerPreset(duration) {
+  document.querySelectorAll(".timer-presets [data-duration]").forEach((button) => {
+    button.classList.toggle("active", Number(button.dataset.duration) === Math.round(duration));
+  });
+}
+
 function renderTimer() {
   const timer = st?.timer || { status: "idle", duration: 300, remaining: 300 };
   const remaining = timerRemainingSeconds();
@@ -1171,6 +1177,7 @@ function renderTimer() {
       : "开始";
   $("timer-start").disabled = timer.status === "running";
   $("timer-pause").disabled = timer.status !== "running";
+  markTimerPreset(Number(timer.duration) || 300);
 
   const chip = $("timer-chip");
   chip.classList.toggle("hidden", timer.status === "idle");
@@ -1181,6 +1188,8 @@ function renderTimer() {
 
 function setTimerDuration(seconds) {
   const value = Math.max(1, Math.min(86400, Math.round(Number(seconds) || 300)));
+  $("timer-duration").value = String(value);
+  markTimerPreset(value);
   ws.send({ type: "timer.set", duration: value });
 }
 
@@ -1599,7 +1608,7 @@ function onState(reason, state) {
     }
   }
   syncSlideFromState(state);
-  renderTimer();
+  syncTimerState(state.timer);
   updateStageStatus();
   updateMusicStage();
   updateProgramHighlightControls();

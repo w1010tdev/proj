@@ -1375,6 +1375,12 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
   font-size: 10px;
 }
 .chip-btn:hover { color: var(--red-deep); border-color: var(--gold); }
+.chip-btn.active {
+  color: var(--red-deep);
+  border-color: var(--red);
+  background: var(--red-soft);
+  font-weight: 600;
+}
 .timer-custom {
   display: flex;
   align-items: center;
