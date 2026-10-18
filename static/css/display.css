@@ -178,6 +178,7 @@ body {
   backface-visibility: hidden;
 }
 .lyric-track.lyric-sizing .lyric-line { transition: none !important; }
+.lyric-track.lyric-sizing .lyric-body { transition: none !important; }
 .lyric-line {
   font-family: var(--serif);
   color: var(--ink-2);
@@ -192,21 +193,32 @@ body {
   /* 行盒高度固定（64px @1920）：字号变化不改变布局高度，见上方说明 */
   line-height: calc(var(--u) * 3.3333);
   min-height: calc(var(--u) * 3.3333);
-  font-size: calc(var(--u) * .9896); /* 基准 19px */
+  /* 始终按当前句 52px 排版，避免字号的逐帧过渡引发多次换行 */
+  font-size: calc(var(--u) * 2.7083);
   opacity: 0; /* 远端行淡出（与外层 mask 渐变叠加） */
+  --lyric-scale: 1;
   transition:
-    font-size .52s var(--ease-out),
     color .42s var(--ease-soft),
-    opacity .42s var(--ease-soft),
-    transform .52s var(--ease-out);
+    opacity .42s var(--ease-soft);
+}
+.lyric-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: calc(var(--u) * .15);
+  line-height: calc(var(--u) * 3.3333);
+  transform: scale(var(--lyric-scale));
+  transform-origin: center center;
+  transition: transform .52s var(--ease-out);
 }
 /* 档位按「距当前行的行数」：cur / near(1) / far2 / far3 可见，更远淡出 */
-.lyric-line.near { font-size: calc(var(--u) * 1.5625); opacity: .72; } /* 30px @1920 */
-.lyric-line.far2 { font-size: calc(var(--u) * 1.25); opacity: .42; }   /* 24px */
-.lyric-line.far3 { font-size: calc(var(--u) * .9896); opacity: .26; }  /* 19px */
+.lyric-line.near { --lyric-scale: .5769; opacity: .72; } /* 30px @1920 */
+.lyric-line.far2 { --lyric-scale: .4615; opacity: .42; } /* 24px */
+.lyric-line.far3 { --lyric-scale: .3654; opacity: .26; } /* 19px */
+.lyric-line.far4 { --lyric-scale: .3654; }
 .lyric-line.cur {
   color: var(--red);
-  font-size: calc(var(--u) * 2.7083); /* 52px @1920 */
   -webkit-text-stroke: 1.2px var(--red); /* 描边替代字重：可插值渐入，且不触发字形跳变 */
   opacity: 1;
   text-shadow: 0 8px 28px rgba(200, 64, 44, .12);
@@ -214,18 +226,15 @@ body {
 /* 翻译行：随所在行档位缩放（激活行 > 未激活行），激活行深鎏金、未激活深墨色 */
 .lyric-line .lyric-trans {
   color: var(--ink-3);
-  line-height: calc(var(--u) * 1.9); /* 36px：同样用固定值，不随字号变 */
+  font-size: calc(var(--u) * 1.7708); /* 基准 34px，跟随外层档位等比缩放 */
+  line-height: calc(var(--u) * 1.9); /* 36px */
   opacity: .92;
   -webkit-text-stroke-width: 0; /* 描边是继承属性，翻译行必须归零，否则被 cur 行的红描边污染 */
 }
 .lyric-line.cur .lyric-trans {
-  font-size: calc(var(--u) * 1.7708); /* 34px @1920：仍大于未激活英文，维持层级 */
   color: var(--gold-deep);
   opacity: .95;
 }
-.lyric-line.near .lyric-trans { font-size: calc(var(--u) * 1.1979); } /* 23px */
-.lyric-line.far2 .lyric-trans { font-size: calc(var(--u) * .9375); }   /* 18px */
-.lyric-line.far3 .lyric-trans { font-size: calc(var(--u) * .7813); }   /* 15px */
 .lyric-scroll {
   flex: 1;
   min-width: 0;

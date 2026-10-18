@@ -217,10 +217,10 @@ function currentLyricIndex(t) {
 
 // ---------- 歌词轨道（真实滚动）----------
 // 全部歌词行常驻一条轨道，切句只做两件事：改各行的「档位 class」+ 移动整条轨道。
-// 行盒高度由固定 line-height 决定（与字号无关），因此：
-//   1) 字号过渡不改变布局高度，滚动目标在切句瞬间即确定，不会边滚边漂；
-//   2) 定位用的是每行的真实排版位置，长短行 / 换行行的位移量永远精确；
-//   3) 位移只用一个 transform 过渡，下一句可随时打断并从当前位置续接（密集切句不硬跳）。
+// 每行都按当前句的最大字号排版，再用 transform 缩放到各档位：
+//   1) 最大字号排版能保证换行点固定，不会出现字号动画中逐字挤到下一行；
+//   2) transform 不参与排版，行宽、行高和 offsetTop 都不会在动画中变化；
+//   3) 行盒高度保持不变，滚动目标在切句瞬间即确定，下一句可平滑续接。
 const lyricTrack = el("div", "lyric-track");
 stage.append(lyricTrack);
 let lyricRows = [];
@@ -237,8 +237,10 @@ function buildLyricTrack() {
   lyricY = null;
   for (const l of lyricLyrics.lines) {
     const row = el("div", "lyric-line");
-    row.append(el("span", "lyric-main", l.text || ""));
-    if (l.trans) row.append(el("span", "lyric-trans", l.trans));
+    const body = el("div", "lyric-body");
+    body.append(el("span", "lyric-main", l.text || ""));
+    if (l.trans) body.append(el("span", "lyric-trans", l.trans));
+    row.append(body);
     lyricTrack.append(row);
     lyricRows.push(row);
   }
@@ -310,8 +312,15 @@ function renderLyricWindow() {
   buildLyricTrack();
   if (lyricLyrics.kind !== "lrc" || !lyricRows.length) return;
   const target = lyricIdx >= 0 ? lyricIdx : 0;
+  setLyricIndexInstant(target);
+}
+
+function setLyricIndexInstant(i) {
+  lyricTrack.classList.add("lyric-sizing");
   lyricIdx = -1; // 轨道已重建：清掉「已应用」标记，强制重新设定档位
-  setLyricIndex(target, false);
+  setLyricIndex(i, false);
+  void lyricTrack.offsetHeight; // 让档位缩放先落到目标值，再恢复后续动画
+  lyricTrack.classList.remove("lyric-sizing");
 }
 
 function onTimeUpdate() {
@@ -433,8 +442,7 @@ window.addEventListener("resize", () => {
   if (lyricLyrics.kind === "lrc" && lyricIdx >= 0) {
     const target = lyricIdx;
     sizeLyricRows();
-    lyricIdx = -1;
-    setLyricIndex(target, false);
+    setLyricIndexInstant(target);
   }
 });
 

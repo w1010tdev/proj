@@ -719,26 +719,27 @@ function renderSlideList() {
     li.style.setProperty("--i", Math.min(i, 10)); // 逐行弹入延迟
     li.dataset.id = s.id;
     li.classList.toggle("selected", s.id === selectedId); // 选中项淡金底 + 金描边
-    const left = el("div", "slide-left");
     const pv = slotPreview(s.templateId, s.slots);
     const meta = `${tmplName(s.templateId)}${pv ? " · " + pv : ""}`;
-    left.append(el("div", "slide-name", s.name),
-                el("div", "slide-meta", meta));
     const onAir = !!(st && st.mode === "slide" && st.slide && st.slide.id === s.id);
+    const head = el("div", "slide-row-head");
+    const name = el("div", "slide-name", s.name);
+    name.title = s.name;
+    head.append(name);
+    if (onAir) head.append(el("span", "on-air-tag", "装填"));
     const right = el("div", "slide-row-actions");
-    const queueBtn = el("button", "btn btn-ghost btn-sm slide-go", "＋ 列表");
+    const queueBtn = el("button", "btn btn-ghost btn-sm slide-go", "＋ 队列");
+    queueBtn.title = "加入导播播放列表";
     queueBtn.onclick = (e) => {
       e.stopPropagation();
       addPlaylistItem("slide", s.id);
     };
     right.append(queueBtn);
-    if (onAir) {
-      right.append(el("span", "on-air-tag", "装填"));
-    } else {
+    if (!onAir) {
       const goBtn = el("button", "btn btn-ghost btn-sm slide-go", "装填");
       goBtn.onclick = (e) => {
         e.stopPropagation();
-        ws.send({ type: "slide.apply", slideId: s.id });
+        applySlide(s.id);
       };
       right.append(goBtn);
     }
@@ -756,7 +757,10 @@ function renderSlideList() {
         await refreshSlides();
       }, 270);
     };
-    li.append(left, right, delBtn);
+    right.append(delBtn);
+    const foot = el("div", "slide-row-foot");
+    foot.append(el("div", "slide-meta", meta), right);
+    li.append(head, foot);
     li.onclick = () => selectSlide(s.id);
     ul.append(li);
   });
@@ -770,6 +774,12 @@ function selectSlide(id) {
   renderSlideList(); // 立即应用选中高亮（金色标识）
   openEditor(id);
   setPreviewSlide(id);
+}
+
+function applySlide(id) {
+  if (!id) return;
+  if (selectedId !== id) selectSlide(id); // 行内「装填」也同步选中项，避免停在上一张
+  ws.send({ type: "slide.apply", slideId: id });
 }
 
 function showEditorEmpty() {
@@ -871,7 +881,7 @@ function openEditor(id) {
   const actions = el("div", "editor-actions");
   const applyBtn = el("button", "btn btn-red", onAir ? "正在大屏" : "装填");
   applyBtn.disabled = onAir;
-  applyBtn.onclick = () => ws.send({ type: "slide.apply", slideId: id });
+  applyBtn.onclick = () => applySlide(id);
   editApplyBtn = applyBtn;
   actions.append(applyBtn);
 
