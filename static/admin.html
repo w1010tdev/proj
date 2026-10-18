@@ -21,7 +21,7 @@
     </div>
 
     <div id="top-live" class="top-live" aria-live="polite">
-      <span class="live-pulse" aria-hidden="true"></span>
+      <span class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>
       <div>
         <strong id="stage-status">待命</strong>
         <span id="stage-status-meta">尚未上屏</span>
@@ -65,7 +65,7 @@
         <div class="stage-head-actions">
           <span id="selected-type" class="kind-pill neutral">未选择</span>
           <span id="selected-live" class="live-chip hidden">
-            <span class="live-dot"></span>LIVE
+            <span class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>LIVE
           </span>
           <button id="btn-toggle-inspector" class="icon-btn mobile-only" type="button"
                   title="显示编辑面板" aria-label="显示编辑面板">
@@ -165,7 +165,7 @@
 
   <footer class="transport-bar" aria-label="现场导播控制">
     <div class="transport-now">
-      <span id="transport-now-dot" class="cue-dot" aria-hidden="true"></span>
+      <span id="transport-now-dot" class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>
       <div>
         <strong id="transport-now-title">待命</strong>
         <span id="transport-now-meta">播放列表未启动</span>

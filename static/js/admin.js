@@ -392,6 +392,12 @@ function renderPlaylist() {
         meta.append(
           el("span", "row-number", `${String(i + 1).padStart(2, "0")}`),
           icon(item.type === "song" ? "fa-music" : "fa-rectangle-ad"),
+          (() => {
+            const signal = el("span", "on-air-signal row-live-signal");
+            signal.setAttribute("aria-hidden", "true");
+            signal.append(el("i"), el("i"), el("i"));
+            return signal;
+          })(),
           el("span", "row-meta-text", itemMeta(item)),
         );
         return meta;
