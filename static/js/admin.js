@@ -636,7 +636,7 @@ function renderSelectedPanel() {
     $("selected-type").textContent = "未选择";
     $("selected-type").className = "kind-pill neutral";
     $("selected-live").classList.add("hidden");
-    $("stage-hint").textContent = "编辑预览与大屏相互独立";
+    $("stage-hint").textContent = "预览不影响大屏";
     $("inspector-title").textContent = "内容与属性";
     renderInspector();
     clearPreview();
@@ -649,8 +649,8 @@ function renderSelectedPanel() {
   $("selected-type").textContent = item.type === "slide" ? templateName(asset.templateId) : "音乐";
   $("selected-type").className = `kind-pill ${item.type}`;
   $("stage-hint").textContent = item.type === "slide"
-    ? "选中只影响预览；双击或 Enter 才会改变大屏"
-    : "音乐装填后由播放按钮显式开始，不会自动播放";
+    ? "预览不影响大屏"
+    : "双击装填";
 
   if (item.type === "slide") {
     $("preview-template").textContent = `${asset.name} · ${templateName(asset.templateId)}`;
@@ -743,12 +743,9 @@ function renderSongInspector(box, item, song) {
   addInfoBlock(grid, "歌词", song.lyrics_file ? "已关联 LRC" : "无 LRC");
   box.append(grid);
 
-  if (st?.playlist?.activeId !== item.id) {
-    const note = el("p", "field-note");
-    note.style.marginTop = "12px";
-    note.textContent = "当前条目尚未装填。双击列表项或按 Enter 后，才会成为当前音乐。";
-    box.append(note);
-  }
+  const note = el("p", "field-note music-inspector-note");
+  note.textContent = "双击左侧条目装填；播放控制位于中央。";
+  box.append(note);
 
 }
 
@@ -1053,9 +1050,7 @@ function updateMusicStage() {
   }
   $("music-state-chip").textContent = stateLabel;
   $("music-play").disabled = !active;
-  $("music-note").textContent = active
-    ? "播放与切歌完全手动；切到幻灯片不会打断当前音乐。"
-    : "双击左侧条目装填，音乐不会自动播放。";
+  $("stage-hint").textContent = active ? "播放与切歌手动" : "双击装填";
 
   const duration = active ? Number(st?.song?.duration) || 0 : 0;
   const position = active ? Math.min(Number(st?.song?.position) || 0, duration || Infinity) : 0;
@@ -1123,11 +1118,6 @@ function updateStageStatus() {
     meta = `队列 ${st.playlist.index + 1}/${st.playlist.total} · ${active.type === "song" ? "音乐" : templateName(assetFor(active)?.templateId)}`;
     live = true;
   }
-
-  const top = $("top-live");
-  $("stage-status").textContent = status;
-  $("stage-status-meta").textContent = meta;
-  top.classList.toggle("live", live);
 
   const now = $("transport-now-dot").parentElement;
   $("transport-now-title").textContent = status;
@@ -1542,7 +1532,7 @@ async function submitInsert() {
     insertState.busy = false;
     closeOverlay($("insert-mask"));
     applyPlaylist(next, { select: insertedId });
-    showToast("已插入并选中，双击或按 Enter 才会改变大屏");
+    showToast("已插入并选中，双击后才会改变大屏");
   } catch (error) {
     insertState.busy = false;
     $("insert-msg").textContent = error.message || "插入失败";

@@ -11,31 +11,6 @@
 </head>
 <body>
 <div class="app-shell">
-  <header class="app-topbar">
-    <div class="brand">
-      <span class="brand-mark">元</span>
-      <div class="brand-copy">
-        <strong>元旦班会</strong>
-        <span>导播工作台 · V3</span>
-      </div>
-    </div>
-
-    <div id="top-live" class="top-live" aria-live="polite">
-      <span class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>
-      <div>
-        <strong id="stage-status">待命</strong>
-        <span id="stage-status-meta">尚未上屏</span>
-      </div>
-    </div>
-
-    <div class="top-actions">
-      <button id="btn-shortcuts" class="icon-btn" type="button" title="快捷键（?）" aria-label="查看快捷键">
-        <i class="fa-regular fa-keyboard" aria-hidden="true"></i>
-      </button>
-      <span id="conn" class="conn">连接中</span>
-    </div>
-  </header>
-
   <main class="workspace">
     <aside class="playlist-pane" aria-label="播放列表">
       <header class="pane-head playlist-head">
@@ -51,29 +26,11 @@
         <span>点列表里的插入点开始编排</span>
       </div>
       <footer class="playlist-foot">
-        <span><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i> 单击选中</span>
-        <span><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> 双击上屏 / 装填</span>
+        <span><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i> 单击选中 · 双击上屏 / 装填</span>
       </footer>
     </aside>
 
     <section class="stage-pane" aria-label="选中项预览与控制">
-      <header class="stage-head">
-        <div class="stage-head-copy">
-          <span class="eyebrow" id="selected-kicker">SELECTED</span>
-          <h2 id="selected-title">从播放列表选择一项</h2>
-        </div>
-        <div class="stage-head-actions">
-          <span id="selected-type" class="kind-pill neutral">未选择</span>
-          <span id="selected-live" class="live-chip hidden">
-            <span class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>LIVE
-          </span>
-          <button id="btn-toggle-inspector" class="icon-btn mobile-only" type="button"
-                  title="显示编辑面板" aria-label="显示编辑面板">
-            <i class="fa-solid fa-sliders" aria-hidden="true"></i>
-          </button>
-        </div>
-      </header>
-
       <div class="stage-well">
         <div id="preview-shell" class="preview-shell">
           <div class="preview-corner">
@@ -85,7 +42,7 @@
           <div id="preview-empty" class="preview-empty">
             <i class="fa-regular fa-images" aria-hidden="true"></i>
             <strong>选中一张幻灯片</strong>
-            <span>这里显示编辑预览，不会改变大屏</span>
+            <span>本机预览，不影响大屏</span>
           </div>
         </div>
 
@@ -101,7 +58,6 @@
             <span class="eyebrow">SELECTED TRACK</span>
             <h3 id="music-title">未选择音乐</h3>
             <p id="music-artist" class="music-artist">—</p>
-            <p id="music-note" class="music-note">双击左侧条目装填，音乐不会自动播放。</p>
 
             <div class="music-progress">
               <span id="music-now">0:00</span>
@@ -115,7 +71,7 @@
 
             <div class="music-control-row">
               <button id="music-play" class="icon-btn icon-btn-play" type="button"
-                      title="播放 / 暂停（Space）" aria-label="播放或暂停" disabled>
+                      title="播放 / 暂停" aria-label="播放或暂停" disabled>
                 <i id="music-play-icon" class="fa-solid fa-play" aria-hidden="true"></i>
               </button>
               <div class="volume-control">
@@ -133,13 +89,26 @@
         <div id="stage-empty" class="stage-empty">
           <span class="stage-empty-mark">元</span>
           <strong>选择一个节目开始</strong>
-          <span>选中不会上屏；双击条目才会改变大屏。</span>
+        <span>单击选择，双击上屏</span>
         </div>
       </div>
 
       <footer class="stage-foot">
-        <span id="stage-hint">编辑预览与大屏相互独立</span>
-        <span><kbd>↑</kbd><kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 上屏 · <kbd>Space</kbd> 播放</span>
+        <div class="stage-foot-copy">
+          <span class="eyebrow" id="selected-kicker">SELECTED</span>
+          <strong id="selected-title">从播放列表选择一项</strong>
+          <span id="stage-hint" class="stage-hint">预览不影响大屏</span>
+        </div>
+        <div class="stage-foot-actions">
+          <span id="selected-type" class="kind-pill neutral">未选择</span>
+          <span id="selected-live" class="live-chip hidden">
+            <span class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>LIVE
+          </span>
+          <button id="btn-toggle-inspector" class="icon-btn mobile-only" type="button"
+                  title="显示编辑面板" aria-label="显示编辑面板">
+            <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+          </button>
+        </div>
       </footer>
     </section>
 
@@ -164,6 +133,14 @@
   </main>
 
   <footer class="transport-bar" aria-label="现场导播控制">
+    <div class="transport-brand">
+      <span class="brand-mark">元</span>
+      <div class="brand-copy">
+        <strong>元旦班会</strong>
+        <span>导播工作台 · V3</span>
+      </div>
+    </div>
+
     <div class="transport-now">
       <span id="transport-now-dot" class="on-air-signal" aria-hidden="true"><i></i><i></i><i></i></span>
       <div>
@@ -174,25 +151,29 @@
 
     <div class="transport-core">
       <button id="transport-prev" class="icon-btn" type="button"
-              title="上一条（Alt + ←）" aria-label="上一条">
+              title="上一条" aria-label="上一条">
         <i class="fa-solid fa-backward-step" aria-hidden="true"></i>
       </button>
       <button id="transport-next" class="icon-btn" type="button"
-              title="下一条（Alt + →）" aria-label="下一条">
+              title="下一条" aria-label="下一条">
         <i class="fa-solid fa-forward-step" aria-hidden="true"></i>
       </button>
     </div>
 
     <div class="transport-tools">
       <button id="tool-timer" class="icon-btn tool-btn" type="button"
-              title="倒计时（Alt + T）" aria-label="打开倒计时">
+              title="倒计时" aria-label="打开倒计时">
         <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
         <span id="timer-chip" class="tool-chip hidden">05:00</span>
       </button>
       <button id="tool-standby" class="icon-btn tool-btn" type="button"
-              title="待命（Esc）" aria-label="待命">
+              title="待命" aria-label="待命">
         <i class="fa-solid fa-pause" aria-hidden="true"></i>
       </button>
+      <button id="btn-shortcuts" class="icon-btn" type="button" title="快捷键" aria-label="查看快捷键">
+        <i class="fa-regular fa-keyboard" aria-hidden="true"></i>
+      </button>
+      <span id="conn" class="conn">连接中</span>
     </div>
   </footer>
 </div>
@@ -290,6 +271,7 @@
       <span><kbd>Alt</kbd><kbd>↑</kbd><kbd>↓</kbd></span><strong>调整选中项顺序</strong>
       <span><kbd>Alt</kbd><kbd>N</kbd></span><strong>在选中项后插入</strong>
       <span><kbd>Alt</kbd><kbd>T</kbd></span><strong>打开倒计时</strong>
+      <span><kbd>?</kbd></span><strong>打开快捷键</strong>
       <span><kbd>Esc</kbd></span><strong>待命或关闭当前面板</strong>
     </div>
     <footer class="modal-foot">
