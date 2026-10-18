@@ -9,7 +9,8 @@
 - **实时同步**：管理台所有操作通过 WebSocket 即时广播到大屏；无后台轮询
 - **锁屏**：大屏进入歌曲模式先显示"轻触开始"，解锁后全屏播放
 - **现场导演台**：上一条 / 待命 / 下一条 / 快速熄屏，支持 Alt+方向键、Esc、Alt+B 快捷键
-- **统一导播列表**：音乐与幻灯片可以混排成一条节目序列；支持顺序跳转、上下移动、自动播放和幻灯片停留时间
+- **唯一导播列表**：音乐与幻灯片混排；可在任意位置插入，音乐可设置为进入后自动播放或等待手动起播
+- **临时跳出与恢复**：临时幻灯片、抽签、待命都不会丢失队列位置，处理完可返回原条目继续
 - **环节计时**：大屏悬浮倒计时，最后 10 秒强化提示；支持暂停、继续和复位
 - **随机抽签**：名单每行一个，抽取结果落盘且默认不重复；大屏滚动揭晓
 - **彩排预演**：管理台内嵌真实渲染预览，确认后再推送大屏，不会提前改变现场画面
@@ -42,7 +43,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 │   ├── admin.html      # 管理台
 │   ├── display.html    # 大屏
 │   ├── css/            # base（设计系统）/ admin / display
-│   └── js/             # admin / display / ws（共享 WS 客户端）
+│   └── js/             # admin / display / templates / ws
+├── agents/
+│   └── template-author/AGENTS.md  # 模板作者 Agent 任务书
 ├── data/               # 运行时数据（启动自动生成，不提交）
 └── media/              # 上传的音频/封面/歌词（不提交）
 ```
@@ -50,7 +53,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ## 数据说明
 
 - `data/slides.json`、`data/songs.json`、`data/templates.json`、`data/lottery.json`、`data/playlist.json` 与 `media/` 均为运行时数据，已在 `.gitignore` 中排除；克隆后首次启动自动重建空库
-- 版式模板在 `store.py` 的 `DEFAULT_TEMPLATES` 中定义（内置只读，无修改接口）
+- 版式模板在 `store.py` 的 `DEFAULT_TEMPLATES` 中定义，启动时增量合并进 `templates.json`；新增模板步骤见 `agents/template-author/AGENTS.md`
+- 播放列表 v2 的幻灯片条目支持 `duration=null`（只手动推进），音乐条目支持 `autoPlay=false`（进入后等待播放）
 
 ## 备注
 

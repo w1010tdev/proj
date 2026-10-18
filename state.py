@@ -12,7 +12,7 @@ log = logging.getLogger("party")
 
 class ShowState:
     def __init__(self) -> None:
-        self.mode = "slide"
+        self.mode = "idle"
         self.song: dict = {
             "id": None, "file": "", "title": "", "artist": "",
             "status": "stopped", "position": 0.0, "duration": 0.0, "volume": 0.8,
@@ -28,6 +28,8 @@ class ShowState:
         self.playlist: dict = {
             "activeId": None, "running": False,
             "auto": store.get_playlist()["auto"],
+            "breakaway": None,
+            "advanceAt": None,
         }
         self.seq = 0
 
@@ -61,13 +63,23 @@ class ShowState:
             (i for i, item in enumerate(playlist_data["items"]) if item["id"] == active_id),
             -1,
         )
+        breakaway = None
+        if self.playlist.get("breakaway"):
+            breakaway = dict(self.playlist["breakaway"])
+            breakaway.pop("songBefore", None)  # 仅供服务端恢复歌曲进度
         playlist = {
             "activeId": active_id if active_index >= 0 else None,
             "index": active_index,
             "total": len(playlist_data["items"]),
             "auto": playlist_data["auto"],
             "running": bool(self.playlist["running"] and active_index >= 0),
+            "breakaway": breakaway,
+            "slideRemaining": None,
         }
+        if self.playlist.get("advanceAt"):
+            playlist["slideRemaining"] = max(
+                0.0, (self.playlist["advanceAt"] - now_ms) / 1000,
+            )
         return {"seq": self.seq, "mode": self.mode, "song": song,
                 "slide": slide, "blackout": self.blackout,
                 "timer": timer, "lottery": lottery, "playlist": playlist}

@@ -1,5 +1,6 @@
 // 大屏页面逻辑：渲染状态 + 本地音频播放 + 进度回传
 import { connectWs } from "./ws.js";
+import { cleanupTemplate, renderers } from "./templates.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,7 +27,6 @@ let audio = null;
 let unlocked = false;
 let pendingPlay = false;
 let loadedSongId = null;
-let clockTimer = null; // 时钟模板的整屏时钟定时器
 let lyricLyrics = { kind: "plain", lines: [] };
 let lyricIdx = -1; // 当前行索引（-1 = 尚未定位）
 let lyricRaf = 0; // 切句轮询句柄（rAF 读 currentTime，精度远高于 timeupdate）
@@ -446,89 +446,6 @@ window.addEventListener("resize", () => {
   }
 });
 
-// ---------- 幻灯片渲染 ----------
-const renderers = {
-  welcome: {
-    build(slots) {
-      const root = el("div", "tmpl tmpl-welcome");
-      const title = el("div", "w-title", slots.title ?? "");
-      const sub = el("div", "w-sub", slots.subtitle ?? "");
-      const date = el("div", "w-date", slots.date ?? "");
-      root.append(title, sub, date);
-      return { root, els: { title, subtitle: sub, date } };
-    },
-  },
-  speech: {
-    build(slots) {
-      const root = el("div", "tmpl tmpl-speech");
-      const title = el("div", "s-title", slots.title ?? "");
-      const body = el("div", "s-body", slots.body ?? "");
-      root.append(title, body);
-      return { root, els: { title, body } };
-    },
-  },
-  quote: {
-    build(slots) {
-      const root = el("div", "tmpl tmpl-quote");
-      // 引号跟随文字：包裹文本块，左右引号浮在文本左上/右下角
-      const wrap = el("div", "q-wrap");
-      const mark = el("span", "q-mark", "「");
-      const markR = el("span", "q-mark-r", "」");
-      const text = el("div", "q-text", slots.text ?? "");
-      const source = el("div", "q-source", slots.source ?? "");
-      wrap.append(mark, text, markR);
-      root.append(wrap, source);
-      return { root, els: { text, source } };
-    },
-  },
-  card: {
-    build(slots) {
-      const root = el("div", "tmpl tmpl-card");
-      const frame = el("div", "c-frame");
-      const title = el("div", "c-title", slots.title ?? "");
-      const body = el("div", "c-body", slots.body ?? "");
-      frame.append(title, body);
-      root.append(frame);
-      return { root, els: { title, body } };
-    },
-  },
-  program: {
-    build(slots) {
-      const root = el("div", "tmpl tmpl-program");
-      const title = el("div", "p-title", slots.title ?? "");
-      const list = el("ol", "p-list");
-      const rows = [];
-      for (const p of slots.programs || []) {
-        const li = el("li", "p-row", p);
-        rows.push(li);
-        list.append(li);
-      }
-      root.append(title, list);
-      return { root, els: { title, list, rows } };
-    },
-  },
-  clock: {
-    build() {
-      // 普通大字时钟：HH:MM:SS + 日期，无动画无装饰
-      const root = el("div", "tmpl tmpl-clock");
-      const time = el("div", "cl-time", "--:--:--");
-      const date = el("div", "cl-date", "");
-      root.append(time, date);
-      const tick = () => {
-        const d = new Date();
-        time.textContent =
-          `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-        date.textContent =
-          `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · 星期${"日一二三四五六"[d.getDay()]}`;
-      };
-      tick();
-      clearInterval(clockTimer);
-      clockTimer = setInterval(tick, 250); // 250ms 刷新对齐秒跳，显示不滞后
-      return { root, els: {} };
-    },
-  },
-};
-
 function programsKey(s) {
   // 节目单：标题 + 节目列表任一变化都需重建（标题修改也要实时上屏）
   return s.slide.templateId === "program"
@@ -539,6 +456,7 @@ function programsKey(s) {
 function buildSlide(s) {
   const screen = screens.slide;
   const oldRoots = [...screen.children]; // 全部现存根（可能多个：连续重建时旧根可能尚未移除）
+  cleanupTemplate(); // 清理上一模板（如时钟）拥有的定时器
   const r = renderers[s.slide.templateId] || renderers.welcome;
   const built = r.build(s.slide.slots);
   slideRoot = built.root;
@@ -677,12 +595,21 @@ function onState(reason, s) {
       });
     } else if (reason === "volume") {
       audio.volume = s.song.volume;
+    } else if (["breakaway", "resume", "temp-slide", "lottery"].includes(reason)) {
+      // 临时画面与音频解耦：画面切走时是否继续播放完全由 command 状态决定。
+      if (s.song.status === "playing") {
+        if (unlocked) audio.play().catch(() => {});
+        else pendingPlay = true;
+      } else {
+        audio.pause();
+      }
     } else if (reason === "ended" || reason === "error") {
       audioEnded = true;
     }
   }
 
   // 画面
+  if (s.mode !== "slide") cleanupTemplate();
   if (s.mode === "song") {
     showScreen("song");
     // 屏幕锁只挡歌曲模式（解锁=播放权限+全屏）；幻灯片/时钟直接可见
@@ -726,6 +653,7 @@ if (previewMode) {
       showScreen("slide");
       buildSlide({ slide: e.data.slide });
     } else if (e.data?.type === "preview-clear") {
+      cleanupTemplate();
       showScreen("idle");
     }
   });
