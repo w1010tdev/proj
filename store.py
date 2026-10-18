@@ -107,12 +107,12 @@ class Store:
         ]
         playlist = _load(
             DATA_DIR / "playlist.json",
-            {"version": 2, "items": [], "auto": False},
+            {"version": 3, "items": []},
         )
         if not isinstance(playlist, dict):
             playlist = {}
         self.playlist = self._normalize_playlist(
-            playlist.get("items", []), bool(playlist.get("auto", False)), strict=False,
+            playlist.get("items", []), strict=False,
         )
         if playlist != self.playlist:
             _save(DATA_DIR / "playlist.json", self.playlist)
@@ -328,7 +328,7 @@ class Store:
         return self.get_lottery()
 
     # ---------- 导播播放列表 ----------
-    def _normalize_playlist(self, items, auto: bool, strict: bool = True) -> dict:
+    def _normalize_playlist(self, items, strict: bool = True) -> dict:
         if not isinstance(items, list):
             if strict:
                 raise ValueError("导播列表格式不正确")
@@ -353,67 +353,44 @@ class Store:
             if not item_id.startswith("pl_") or item_id in used:
                 item_id = new_id("pl")
             used.add(item_id)
-            duration = None
-            if typ == "slide":
-                try:
-                    raw_duration = raw.get("duration", 10)
-                    duration = None if raw_duration is None else max(
-                        1.0, min(3600.0, float(raw_duration))
-                    )
-                except (TypeError, ValueError):
-                    duration = 10.0
             item = {"id": item_id, "type": typ, "refId": ref_id}
-            if typ == "song":
-                item["autoPlay"] = bool(raw.get("autoPlay", True))
-            else:
-                item["duration"] = duration
             cleaned.append(item)
-        return {"version": 2, "items": cleaned, "auto": bool(auto)}
+        return {"version": 3, "items": cleaned}
 
     def _save_playlist(self) -> None:
         _save(DATA_DIR / "playlist.json", self.playlist)
 
     def get_playlist(self) -> dict:
         pruned = self._normalize_playlist(
-            self.playlist["items"], self.playlist["auto"], strict=False,
+            self.playlist["items"], strict=False,
         )
         if pruned != self.playlist:
             self.playlist = pruned
             self._save_playlist()
         return {
-            "version": 2,
+            "version": 3,
             "items": [dict(item) for item in self.playlist["items"]],
-            "auto": self.playlist["auto"],
         }
 
-    def set_playlist(self, items, auto: Optional[bool] = None) -> dict:
-        next_auto = self.playlist["auto"] if auto is None else bool(auto)
-        self.playlist = self._normalize_playlist(items, next_auto, strict=True)
+    def set_playlist(self, items) -> dict:
+        self.playlist = self._normalize_playlist(items, strict=True)
         self._save_playlist()
         return self.get_playlist()
 
-    def insert_playlist_item(self, typ: str, ref_id: str, position: Optional[int] = None,
-                             auto_play: bool = True,
-                             duration: Optional[float] = 10.0) -> dict:
+    def insert_playlist_item(self, typ: str, ref_id: str,
+                             position: Optional[int] = None) -> dict:
         items = [dict(item) for item in self.playlist["items"]]
         raw = {"id": new_id("pl"), "type": typ, "refId": ref_id}
-        if typ == "song":
-            raw["autoPlay"] = bool(auto_play)
-        else:
-            raw["duration"] = duration
         pos = len(items) if position is None else int(position)
         if pos < 0 or pos > len(items):
             raise ValueError("插入位置超出播放列表范围")
         items.insert(pos, raw)
-        self.playlist = self._normalize_playlist(
-            items, self.playlist["auto"], strict=True,
-        )
+        self.playlist = self._normalize_playlist(items, strict=True)
         self._save_playlist()
         return self.get_playlist()
 
     def insert_slide_page(self, template_id: str, position: Optional[int] = None,
-                          name: Optional[str] = None,
-                          duration: Optional[float] = 10.0) -> dict:
+                          name: Optional[str] = None) -> dict:
         if not self.get_template(template_id):
             raise KeyError(template_id)
         items = [dict(item) for item in self.playlist["items"]]
@@ -425,34 +402,10 @@ class Store:
             "id": new_id("pl"),
             "type": "slide",
             "refId": slide["id"],
-            "duration": duration,
         })
-        self.playlist = self._normalize_playlist(
-            items, self.playlist["auto"], strict=True,
-        )
+        self.playlist = self._normalize_playlist(items, strict=True)
         self._save_playlist()
         return {"slide": slide, "playlist": self.get_playlist()}
-
-    def update_playlist_item(self, item_id: str, auto_play: Optional[bool] = None,
-                             duration: Optional[float] = None,
-                             update_duration: bool = False) -> dict:
-        raw = next(
-            (item for item in self.playlist["items"] if item["id"] == item_id),
-            None,
-        )
-        if not raw:
-            raise KeyError(item_id)
-        if raw["type"] == "song" and auto_play is not None:
-            raw["autoPlay"] = bool(auto_play)
-        if raw["type"] == "slide" and update_duration:
-            raw["duration"] = None if duration is None else max(
-                1.0, min(3600.0, float(duration))
-            )
-        self.playlist = self._normalize_playlist(
-            self.playlist["items"], self.playlist["auto"], strict=True,
-        )
-        self._save_playlist()
-        return self.get_playlist()
 
     def delete_playlist_item(self, item_id: str) -> dict:
         if not any(item["id"] == item_id for item in self.playlist["items"]):

@@ -1,8 +1,8 @@
 # 幻灯片模板作者任务书
 
-你只负责新增或修改内置幻灯片模板。除模板定义、渲染器、模板样式和必要的测试说明外，不要改动播放列表、导播状态机、抽签、计时或音频逻辑。
+你只负责新增或修改幻灯片模板。除模板定义、独立渲染模块、模板样式和轻量缩略图映射外，不要改播放列表、选中/上屏状态、导播控制、抽签、计时或音频逻辑。
 
-开始前先阅读仓库根目录的 `AGENTS.md`。本文件是模板任务的补充契约，两者冲突时以根目录文件的安全与工程约束为准。
+开始前先读仓库根目录的 `AGENTS.md`；两者冲突时以根目录的安全与工程约束为准。
 
 ## 交付范围
 
@@ -10,16 +10,15 @@
 
 | 文件 | 职责 |
 |---|---|
-| `store.py` | 在 `DEFAULT_TEMPLATES` 中声明模板元数据和槽位 schema |
-| `static/js/templates.js` | 在 `renderers` 中注册同 id 的渲染器 |
+| `store.py` | 在 `DEFAULT_TEMPLATES` 中声明元数据和槽位 schema |
+| `static/js/slides/<id>.js` | 新模板自己的 `build(slots)` |
+| `static/js/slides/registry.js` | 登记 `renderers.<id>` 与 `thumbnailKinds.<id>` |
 | `static/css/display.css` | 添加以 `.tmpl-<id>` 为作用域的样式 |
-| `README.md` 或模板说明 | 模板名称、用途和槽位说明（仅在新增公开模板时） |
+| `README.md` | 仅在新增公开模板时补名称和用途 |
 
-不要手动修改 `data/templates.json`。服务启动时会把 `DEFAULT_TEMPLATES` 增量合并进运行时模板列表。
+不要手工修改 `data/templates.json`。服务启动时会用 `DEFAULT_TEMPLATES` 增量合并。
 
 ## 模板定义
-
-在 `DEFAULT_TEMPLATES` 中加入一项，示例：
 
 ```python
 {
@@ -36,18 +35,20 @@
 
 约束：
 
-- `id` 使用小写英文和连字符，必须与 `renderers` 的键完全一致。
-- `slots[].key` 在同一模板内唯一，建议使用 camelCase。
-- `type` 只使用现有编辑器支持的 `text`、`textarea`、`list`。
-- 每个槽位必须提供 `label` 和合理 `default`，确保新建页面立即可以上屏。
-- UI 文案和注释使用中文。
+- `id` 使用小写英文和连字符，必须与模块文件名、注册表键一致。
+- `slots[].key` 在同一模板内唯一，建议 camelCase。
+- `type` 只用管理台已支持的 `text`、`textarea`、`list`。
+- 每个槽位必须有 `label` 和合理 `default`，新建后立即可预览。
+- 注释和 UI 文案使用中文。
 
 ## 渲染器契约
 
-在 `static/js/templates.js` 的 `renderers` 中注册：
+在 `static/js/slides/<id>.js` 中导出默认对象：
 
 ```js
-example: {
+import { el } from "./shared.js";
+
+export default {
   build(slots) {
     const root = el("div", "tmpl tmpl-example");
     const title = el("div", "e-title", slots.title ?? "");
@@ -55,53 +56,76 @@ example: {
     root.append(title, body);
     return { root, els: { title, body } };
   },
-},
+};
+```
+
+然后在 `registry.js` 登记：
+
+```js
+import example from "./example.js";
+
+export const renderers = { /* ... */ example };
+export const thumbnailKinds = { /* ... */ example: "title-body" };
 ```
 
 必须遵守：
 
-- `build(slots)` 返回 `{ root, els }`，`root` 顶层必须带 `tmpl tmpl-<id>`。
-- `els` 的键与可编辑槽位 `key` 对齐；实时编辑会通过这些 DOM 节点做增量更新。
-- 所有动态文本通过 `textContent` 或 `el(tag, cls, text)` 写入，禁止 `innerHTML`。
-- 列表模板的节点集合使用 `els.rows`，便于节目高亮复用；若不需要高亮也需保持增量更新安全。
-- `build()` 必须可重复执行；不要依赖上一次构建遗留的 DOM。
-- 需要使用定时器时，把清理函数接入 `cleanupTemplate()`，避免切走模板后继续运行。
-- 不引入第三方库，不修改全局 `window` 状态，不发起网络请求。
+- `build(slots)` 返回 `{root, els}`，`root` 顶层带 `tmpl tmpl-<id>`。
+- `els` 的键与可编辑槽位 `key` 对齐，供大屏增量更新使用。
+- 动态文本只用 `textContent` / `el()`，禁止 `innerHTML`。
+- 列表模板的节点集合放 `els.rows`；高亮页面仍依赖该字段。
+- 每次 `build()` 都必须能独立重建，不依赖上次遗留 DOM 或全局变量。
+- 如创建定时器、动画循环或外部观察器，返回 `destroy()`；`templates.js` 会统一调用。参考 `slides/clock.js`。
+- 不发网络请求，不修改 `window` 全局状态，不引入第三方 JS 库。
+
+## 缩略图契约
+
+管理台左侧缩略图**不能**调用模板 `build()`，也不能每行创建 iframe。只登记轻量类型：
+
+- `title`
+- `title-body`
+- `quote`
+- `card`
+- `program`
+- `clock`
+
+优先复用现有类型。如果新模板无法归入这些形态，可扩展 `static/js/slide-thumbs.js` 和 `static/css/admin.css`，但必须保持纯静态 DOM、无定时器、无图片外链，并用 `content-visibility` 兼容长列表。
 
 ## 样式契约
 
-- 所有选择器以 `.tmpl-<id>` 为顶层作用域，禁止影响其他模板。
-- 使用 `base.css` 的设计 token 和 `--u` 响应式单位；大屏在 16:9、4:3 和超宽比例下都要成立。
-- 文本优先使用现有 `--serif` / `--sans`，颜色使用既有墨色、朱红、鎏金体系。
-- 进入动效可用 `var(--ease-out)` 或 `var(--spring-soft)`；不得阻塞内容出现。
-- 必须兼容 `prefers-reduced-motion: reduce`。
-- 避免固定像素宽度；使用 `clamp()`、`min()`、`vh/vw` 和现有 token。
-- 长标题、空槽位、超长正文必须验证，不允许撑破屏幕。
+- 所有选择器以 `.tmpl-<id>` 顶层作用域，禁止影响其他模板。
+- 使用 `base.css` 的 token 和 `--u` 响应式单位。
+- 字体使用 `--serif` / `--sans`，颜色沿用墨色、朱红、鎏金体系。
+- 动效可用 `var(--ease-out)` / `var(--spring-soft)`，不得阻塞内容出现，必须兼容 `prefers-reduced-motion`。
+- 避免固定像素宽度，优先 `clamp()`、`min()`、`vh/vw`。
+- 验证长标题、空槽位和超长正文，不允许撑破屏幕。
 
 ## 数据流约束
 
-- 模板只是页面内容的渲染层；播放顺序、停留时间和临时跳出由导播系统管理。
-- 不要新增第二条播放链路，不要直接操作 `ShowState`。
-- 管理台编辑器由 `templates.json` 的槽位 schema 自动生成，不应为单个模板硬编码表单。
-- 彩排和正式大屏共用 `renderers`，两边视觉必须一致。
-- `clock` 是需要清理定时器的参考实现。
+- 模板只是渲染层；选中、插入、上屏、抽签跳出与音频都由现有导播系统管理。
+- 不要新增第二条播放链路，不要直接操作 `ShowState`，不要发送 WS 消息。
+- 管理台右侧表单由 `templates.json` 的槽位 schema 自动生成，不为单个模板硬编码。
+- 未上屏页面的编辑只更新本机预览；已上屏页面由 `slide.update` 增量更新。
+- 彩排 iframe 与正式大屏共用 `renderers`，视觉必须一致。
 
 ## 必做验证
 
 ```powershell
 node --check static/js/display.js
 node --check static/js/templates.js
+node --check static/js/slide-thumbs.js
+node --check static/js/slides/registry.js
 python -m py_compile app.py state.py store.py
 ```
 
-浏览器验证至少覆盖：
+浏览器至少覆盖：
 
-1. 在页面库新建该模板，默认内容可正常显示。
-2. 编辑每个槽位，彩排预览即时更新。
-3. 推送到大屏后修改内容，不重建整页且文字更新正常。
-4. 导播列表插入该模板，自动停留和“返回队列”正常。
-5. 1920×1080、1440×900、1200×800 下无溢出。
-6. 减少动态效果模式下无长动画或布局跳动。
-7. 切到其他模板、歌曲或待命后，模板定时器已停止。
+1. 在任意列表插入点选择“幻灯片 → 按模板新建”，插入后自动选中但未上屏。
+2. 双击或 Enter 后正常上屏；背景音乐不被意外打断。
+3. 选中未上屏模板并编辑槽位，中央预览更新、大屏不变。
+4. 上屏后修改文字，页面增量更新且不重建整页。
+5. 导播列表左侧缩略图显示该模板的关键结构，列表滚动无明显卡顿。
+6. 1920×1080、1366×768、1024 宽下管理台无横向溢出；大屏在 16:9、4:3 下不破版。
+7. 切到其他模板、音乐、待命或抽签后，模板定时器/动画循环已通过 `destroy()` 停止。
 
-完成后报告：新增模板 id、槽位、修改文件、验证尺寸，以及任何尚未解决的真机观感风险。
+完成后报告：模板 id、槽位、缩略图类型、修改文件、验证尺寸，以及尚未解决的真机观感风险。

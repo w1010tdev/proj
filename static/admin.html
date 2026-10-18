@@ -3,420 +3,409 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>元旦班会 · 展示控制台</title>
+<title>元旦班会 · 导播工作台</title>
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/admin.css">
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-mark">元</span>
-    <span class="brand-name">元旦班会 · 展示控制台</span>
-  </div>
-  <div class="cue-state">
-    <span class="cue-state-dot"></span>
-    <span id="stage-status">待命</span>
-  </div>
-  <div class="direction-controls">
-    <button id="stage-prev" class="btn btn-ghost btn-sm" title="导播列表上一项（Alt + ←）">← 上一条</button>
-    <button id="stage-standby" class="btn btn-ghost btn-sm" title="临时待命，保留队列位置（Esc）">待命</button>
-    <button id="stage-next" class="btn btn-ghost btn-sm" title="导播列表下一项（Alt + →）">下一条 →</button>
-    <button id="stage-blackout" class="btn btn-ghost btn-sm cue-black" title="快速熄屏 / 恢复（Alt + B）">熄屏</button>
-  </div>
-  <div class="top-right">
-    <span class="conn" id="conn">连接中…</span>
-  </div>
-</header>
-
-<nav class="tabs">
-  <span class="tab-glider" aria-hidden="true"></span>
-  <button class="tab active" data-tab="live">导播</button>
-  <button class="tab" data-tab="song">音乐库</button>
-  <button class="tab" data-tab="slide">页面库</button>
-</nav>
-
-<main>
-  <!-- ================= 音乐 ================= -->
-  <section id="tab-song" class="tab-panel">
-    <div class="card player" id="player">
-      <div class="player-info">
-        <div class="now-badge">当前曲目</div>
-        <div class="now-title" id="now-title">未选择</div>
-        <div class="now-artist" id="now-artist"></div>
-      </div>
-      <div class="player-ctrl">
-        <div class="seek">
-          <button id="btn-play" class="btn btn-red btn-lg">播放</button>
-          <span class="t" id="now-t">0:00</span>
-          <div class="slider" id="seek-slider">
-            <div class="slider-track"><div class="slider-fill"></div></div>
-            <div class="slider-knob"></div>
-          </div>
-          <span class="t" id="total-t">0:00</span>
-        </div>
-        <label class="vol">
-          <span>音量</span>
-          <div class="slider slim" id="volume-slider">
-            <div class="slider-track"><div class="slider-fill"></div></div>
-            <div class="slider-knob"></div>
-          </div>
-        </label>
+<div class="app-shell">
+  <header class="app-topbar">
+    <div class="brand">
+      <span class="brand-mark">元</span>
+      <div class="brand-copy">
+        <strong>元旦班会</strong>
+        <span>导播工作台 · V3</span>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-head">
-        <h2>歌曲库</h2>
-        <button id="btn-add-song" class="btn btn-red btn-sm">＋ 添加歌曲</button>
-      </div>
-      <ul id="song-list" class="song-list"></ul>
-      <p id="song-empty" class="empty-hint hidden">还没有歌曲，点击"添加歌曲"上传。</p>
-    </div>
+    <button id="btn-add-item" class="icon-btn icon-btn-primary" type="button"
+            title="插入节目（Alt + N）" aria-label="插入节目">
+      <i class="fa-solid fa-plus" aria-hidden="true"></i>
+    </button>
 
-  </section>
-
-  <!-- ================= 幻灯片 ================= -->
-  <section id="tab-slide" class="tab-panel">
-    <div class="layout">
-      <div class="card col-slides">
-        <div class="card-head">
-          <h2>幻灯片</h2>
-          <button id="btn-new-slide" class="btn btn-red btn-sm">＋ 新建</button>
-        </div>
-        <p class="hint list-hint">点标题＝编辑（不动大屏）· 下方按钮可临时上屏或加入队列</p>
-        <div id="template-picker" class="template-picker hidden"></div>
-        <ul id="slide-list" class="slide-list"></ul>
-        <p id="slide-empty" class="empty-hint hidden">还没有幻灯片，点击"新建"创建一张。</p>
-      </div>
-      <div class="card col-edit">
-        <div class="card-head">
-          <h2>编辑</h2>
-          <span id="editing-badge" class="badge hidden"></span>
-        </div>
-        <div id="editor" class="editor empty">
-          <p class="empty-hint">点击左侧幻灯片开始编辑（不会改变大屏）；编辑好后点「临时上屏」。</p>
-        </div>
+    <div id="top-live" class="top-live" aria-live="polite">
+      <span class="live-pulse" aria-hidden="true"></span>
+      <div>
+        <strong id="stage-status">待命</strong>
+        <span id="stage-status-meta">尚未上屏</span>
       </div>
     </div>
-  </section>
 
-  <!-- ================= 现场 ================= -->
-  <section id="tab-live" class="tab-panel active">
-    <div class="card playlist-card">
-      <div class="card-head">
+    <div class="top-actions">
+      <button id="btn-shortcuts" class="icon-btn" type="button" title="快捷键（?）" aria-label="查看快捷键">
+        <i class="fa-regular fa-keyboard" aria-hidden="true"></i>
+      </button>
+      <a class="icon-btn" href="/display" target="_blank" rel="noopener"
+         title="打开大屏" aria-label="打开大屏">
+        <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
+      </a>
+      <span id="conn" class="conn">连接中</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="playlist-pane" aria-label="播放列表">
+      <header class="pane-head playlist-head">
         <div>
-          <h2>导播播放列表</h2>
-          <p class="hint">唯一的演出顺序。临时画面会保留游标，处理完可一键返回。</p>
+          <span class="eyebrow">PROGRAM</span>
+          <h1>播放列表 <span id="playlist-count" class="count-pill">0</span></h1>
         </div>
-        <div class="playlist-head-actions">
-          <label class="toggle" title="自动推进：幻灯片按停留时间推进，歌曲播完后继续">
-            <input type="checkbox" id="playlist-auto">
-            <span class="toggle-track"></span>
-            <span>自动推进</span>
-          </label>
-          <button id="playlist-start" class="btn btn-ghost btn-sm">从头开始</button>
-          <button id="playlist-stop" class="btn btn-ghost btn-sm">停止队列</button>
-          <button id="playlist-clear" class="btn btn-ghost btn-sm danger">清空列表</button>
-        </div>
+        <button id="playlist-stop" class="icon-btn subtle" type="button"
+                title="停止队列并清空大屏" aria-label="停止队列">
+          <i class="fa-solid fa-stop" aria-hidden="true"></i>
+        </button>
+      </header>
+      <div id="playlist-list" class="playlist-list" role="listbox" aria-label="节目顺序"></div>
+      <div id="playlist-empty" class="playlist-empty">
+        <i class="fa-regular fa-rectangle-list" aria-hidden="true"></i>
+        <strong>还没有节目</strong>
+        <span>点上方加号或列表里的插入点开始编排</span>
       </div>
-      <div class="playlist-overview">
-        <div class="playlist-overview-item">
-          <span class="overview-label">当前</span>
-          <strong id="playlist-current-label">未开始</strong>
-          <span id="playlist-current-meta" class="overview-meta">从任意一项开始</span>
-        </div>
-        <div class="playlist-overview-arrow" aria-hidden="true">→</div>
-        <div class="playlist-overview-item next">
-          <span class="overview-label">下一项</span>
-          <strong id="playlist-next-label">—</strong>
-          <span id="playlist-next-meta" class="overview-meta">列表为空</span>
-        </div>
-        <div class="playlist-overview-actions">
-          <span id="playlist-breakaway" class="badge off hidden">临时画面</span>
-          <button id="playlist-resume" class="btn btn-red btn-sm hidden">返回队列</button>
-          <button id="playlist-insert" class="btn btn-ghost btn-sm">＋ 插入节目</button>
-        </div>
-      </div>
-      <div class="playlist-addbar">
-        <span class="playlist-guide">点标题选中 · 页内「编辑」修改幻灯片 · 「插入」决定精确位置</span>
-        <button id="playlist-temp-slide" class="btn btn-ghost btn-sm">临时上屏</button>
-      </div>
-      <ol id="playlist-list" class="playlist-list"></ol>
-      <p id="playlist-empty" class="empty-hint">播放列表还是空的。先插入一首音乐或按模板创建一页幻灯片。</p>
-    </div>
+      <footer class="playlist-foot">
+        <span><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i> 单击选中</span>
+        <span><i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> 双击上屏 / 装填</span>
+      </footer>
+    </aside>
 
-    <div class="live-layout">
-      <div class="live-stack">
-        <div class="card timer-card">
-          <div class="card-head">
-            <div>
-              <h2>环节计时</h2>
-              <p class="hint">大屏右上角显示，最后 10 秒强化提醒</p>
+    <section class="stage-pane" aria-label="选中项预览与控制">
+      <header class="stage-head">
+        <div class="stage-head-copy">
+          <span class="eyebrow" id="selected-kicker">SELECTED</span>
+          <h2 id="selected-title">从播放列表选择一项</h2>
+        </div>
+        <div class="stage-head-actions">
+          <span id="selected-type" class="kind-pill neutral">未选择</span>
+          <span id="selected-live" class="live-chip hidden">
+            <span class="live-dot"></span>LIVE
+          </span>
+          <button id="btn-activate-selected" class="icon-btn" type="button"
+                  title="上屏 / 装填（Enter）" aria-label="上屏或装填选中项" disabled>
+            <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i>
+          </button>
+          <button id="btn-toggle-inspector" class="icon-btn mobile-only" type="button"
+                  title="显示编辑面板" aria-label="显示编辑面板">
+            <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="stage-well">
+        <div id="preview-shell" class="preview-shell">
+          <div class="preview-corner">
+            <span id="preview-template">幻灯片预览</span>
+            <span id="preview-duty">本机预览</span>
+          </div>
+          <iframe id="preview-frame" src="/display?preview=1" title="幻灯片预览"
+                  tabindex="-1"></iframe>
+          <div id="preview-empty" class="preview-empty">
+            <i class="fa-regular fa-images" aria-hidden="true"></i>
+            <strong>选中一张幻灯片</strong>
+            <span>这里显示编辑预览，不会改变大屏</span>
+          </div>
+        </div>
+
+        <div id="music-stage" class="music-stage hidden">
+          <div class="album-wrap">
+            <img id="music-cover" class="album-cover hidden" alt="">
+            <div id="music-cover-fallback" class="album-fallback">
+              <i class="fa-solid fa-music" aria-hidden="true"></i>
             </div>
-            <span id="timer-status" class="badge off">未开始</span>
+            <span id="music-state-chip" class="music-state-chip">未装填</span>
           </div>
-          <div class="timer-clock" id="timer-clock">05:00</div>
-          <div class="timer-presets">
-            <button class="btn btn-ghost btn-sm" data-duration="60">1 分钟</button>
-            <button class="btn btn-ghost btn-sm" data-duration="180">3 分钟</button>
-            <button class="btn btn-ghost btn-sm" data-duration="300">5 分钟</button>
-            <button class="btn btn-ghost btn-sm" data-duration="600">10 分钟</button>
-          </div>
-          <div class="timer-controls">
-            <label class="timer-custom">
-              <span>时长</span>
-              <input id="timer-duration" class="input" type="number" min="1" max="86400" value="300">
-              <span>秒</span>
-            </label>
-            <button id="timer-set" class="btn btn-ghost btn-sm">设为</button>
-            <button id="timer-start" class="btn btn-red btn-sm">开始</button>
-            <button id="timer-pause" class="btn btn-ghost btn-sm">暂停</button>
-            <button id="timer-reset" class="btn btn-ghost btn-sm">复位</button>
-          </div>
-          <p class="hint live-shortcuts">快捷键：Alt + ← / → 切换条目 · Alt + R 返回队列 · Alt + T 临时上屏 · Alt + L 抽签 · Alt + B 熄屏 · Esc 待命</p>
-        </div>
+          <div class="music-console">
+            <span class="eyebrow">SELECTED TRACK</span>
+            <h3 id="music-title">未选择音乐</h3>
+            <p id="music-artist" class="music-artist">—</p>
+            <p id="music-note" class="music-note">双击左侧条目装填，音乐不会自动播放。</p>
 
-        <div class="card lottery-card">
-          <div class="card-head">
-            <div>
-              <h2>随机抽签</h2>
-              <p class="hint">每行一个名字，已抽中的人不会重复出现</p>
+            <div class="music-progress">
+              <span id="music-now">0:00</span>
+              <div id="music-seek" class="slider disabled" role="slider" tabindex="0"
+                   aria-label="播放进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                <div class="slider-track"><div class="slider-fill"></div></div>
+                <div class="slider-knob"></div>
+              </div>
+              <span id="music-total">0:00</span>
             </div>
-            <span id="lottery-count" class="badge off">0 人待抽</span>
+
+            <div class="music-control-row">
+              <button id="music-load" class="icon-btn icon-btn-primary" type="button"
+                      title="装填到播放器（Enter）" aria-label="装填到播放器">
+                <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i>
+              </button>
+              <button id="music-play" class="icon-btn icon-btn-play" type="button"
+                      title="播放 / 暂停（Space）" aria-label="播放或暂停" disabled>
+                <i id="music-play-icon" class="fa-solid fa-play" aria-hidden="true"></i>
+              </button>
+              <div class="volume-control">
+                <i class="fa-solid fa-volume-high" aria-hidden="true"></i>
+                <div id="volume-slider" class="slider slim" role="slider" tabindex="0"
+                     aria-label="音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
+                  <div class="slider-track"><div class="slider-fill"></div></div>
+                  <div class="slider-knob"></div>
+                </div>
+              </div>
+            </div>
           </div>
-          <textarea id="lottery-names" class="input lottery-input" rows="6"
-                    placeholder="每行一个名字或节目&#10;例如：&#10;张三&#10;李四&#10;开场舞"></textarea>
-          <div class="lottery-meta">
-            <span id="lottery-remaining">待抽 0 人</span>
-            <span id="lottery-last">最近：—</span>
-          </div>
-          <div class="lottery-actions">
-            <button id="lottery-save" class="btn btn-ghost btn-sm">保存名单</button>
-            <button id="lottery-reset" class="btn btn-ghost btn-sm danger">清空抽取记录</button>
-            <button id="lottery-draw" class="btn btn-red lottery-draw">开始抽取</button>
-            <button id="lottery-close" class="btn btn-ghost btn-sm">退出抽签</button>
-          </div>
-          <p id="lottery-msg" class="form-msg"></p>
+        </div>
+
+        <div id="stage-empty" class="stage-empty">
+          <span class="stage-empty-mark">元</span>
+          <strong>选择一个节目开始</strong>
+          <span>选中不会上屏；双击条目才会改变大屏。</span>
         </div>
       </div>
 
-      <div class="card preview-card">
-        <div class="card-head">
-          <div>
-            <h2>彩排预演</h2>
-            <p class="hint">这里只在本机预览，不会改变大屏画面</p>
-          </div>
-          <span class="badge off">预演</span>
+      <footer class="stage-foot">
+        <span id="stage-hint">编辑预览与大屏相互独立</span>
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 上屏 · <kbd>Space</kbd> 播放</span>
+      </footer>
+    </section>
+
+    <aside id="inspector-pane" class="inspector-pane" aria-label="选中项编辑">
+      <header class="pane-head inspector-head">
+        <div>
+          <span class="eyebrow">INSPECTOR</span>
+          <h2 id="inspector-title">内容与属性</h2>
         </div>
-        <div class="preview-picker">
-          <select id="preview-slide" class="input" aria-label="选择预演幻灯片"></select>
-        </div>
-        <div class="preview-frame">
-          <iframe id="preview-frame" src="/display?preview=1" title="幻灯片彩排预演" tabindex="-1"></iframe>
-        </div>
-        <div class="preview-actions">
-          <button id="preview-refresh" class="btn btn-ghost btn-sm">刷新预演</button>
-          <button id="preview-apply" class="btn btn-red">临时上屏</button>
+        <button id="btn-close-inspector" class="icon-btn subtle mobile-only" type="button"
+                title="关闭编辑面板" aria-label="关闭编辑面板">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </header>
+      <div id="inspector" class="inspector-body">
+        <div class="inspector-empty">
+          <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+          <p>选中幻灯片后在这里修改标题和内容。</p>
         </div>
       </div>
-    </div>
-  </section>
-</main>
+    </aside>
+  </main>
 
-<nav class="quickbar" id="quickbar" aria-label="导播快捷栏">
-  <div class="quickbar-now" id="quickbar-now">
-    <span class="cue-state-dot"></span>
-    <div>
-      <strong id="quickbar-title">待命</strong>
-      <span id="quickbar-meta">未开始播放</span>
+  <footer class="transport-bar" aria-label="现场导播控制">
+    <div class="transport-now">
+      <span id="transport-now-dot" class="cue-dot" aria-hidden="true"></span>
+      <div>
+        <strong id="transport-now-title">待命</strong>
+        <span id="transport-now-meta">播放列表未启动</span>
+      </div>
     </div>
-  </div>
-  <div class="quickbar-actions">
-    <button id="quick-prev" class="btn btn-ghost btn-sm" title="队列上一项（Alt + ←）">← 上一条</button>
-    <button id="quick-resume" class="btn btn-red btn-sm hidden" title="返回跳出的队列位置（Alt + R）">返回队列</button>
-    <button id="quick-next" class="btn btn-ghost btn-sm" title="队列下一项（Alt + →）">下一条 →</button>
-    <button id="quick-play" class="btn btn-ghost btn-sm" title="播放 / 暂停当前音乐">播放</button>
-    <span class="quickbar-sep" aria-hidden="true"></span>
-    <button id="quick-temp-slide" class="btn btn-ghost btn-sm">临时上屏</button>
-    <button id="quick-lottery" class="btn btn-ghost btn-sm">抽签</button>
-    <button id="quick-timer" class="btn btn-ghost btn-sm">计时</button>
-    <button id="quick-blackout" class="btn btn-ghost btn-sm">熄屏</button>
-    <button id="quick-standby" class="btn btn-ghost btn-sm" title="临时待命，保留队列位置（Esc）">待命</button>
-  </div>
-</nav>
 
-<!-- ================= 插入节目 ================= -->
+    <div class="transport-core">
+      <button id="transport-prev" class="icon-btn" type="button"
+              title="上一条（Alt + ←）" aria-label="上一条">
+        <i class="fa-solid fa-backward-step" aria-hidden="true"></i>
+      </button>
+      <button id="transport-resume" class="icon-btn resume hidden" type="button"
+              title="返回跳出前的队列位置（Alt + R）" aria-label="返回队列">
+        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+      </button>
+      <button id="transport-play" class="icon-btn icon-btn-play" type="button"
+              title="播放 / 暂停当前音乐（Space）" aria-label="播放或暂停" disabled>
+        <i id="transport-play-icon" class="fa-solid fa-play" aria-hidden="true"></i>
+      </button>
+      <button id="transport-next" class="icon-btn" type="button"
+              title="下一条（Alt + →）" aria-label="下一条">
+        <i class="fa-solid fa-forward-step" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div class="transport-tools">
+      <button id="tool-timer" class="icon-btn tool-btn" type="button"
+              title="倒计时（Alt + T）" aria-label="打开倒计时">
+        <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
+        <span id="timer-chip" class="tool-chip hidden">05:00</span>
+      </button>
+      <button id="tool-lottery" class="icon-btn tool-btn" type="button"
+              title="随机抽签（Alt + L）" aria-label="打开随机抽签">
+        <i class="fa-solid fa-dice" aria-hidden="true"></i>
+      </button>
+      <button id="tool-blackout" class="icon-btn tool-btn" type="button"
+              title="熄屏 / 恢复（Alt + B）" aria-label="熄屏或恢复">
+        <i id="blackout-icon" class="fa-solid fa-eye-slash" aria-hidden="true"></i>
+      </button>
+      <button id="tool-standby" class="icon-btn tool-btn" type="button"
+              title="临时待命（Esc）" aria-label="临时待命">
+        <i class="fa-solid fa-pause" aria-hidden="true"></i>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<!-- 插入节目 -->
 <div class="modal-mask hidden" id="insert-mask">
-  <div class="modal insert-modal">
-    <div class="modal-head">
+  <section class="modal insert-dialog" role="dialog" aria-modal="true" aria-labelledby="insert-title">
+    <header class="modal-head">
       <div>
-        <h2>插入节目</h2>
-        <p class="hint">选择类型、内容和精确位置</p>
+        <span class="eyebrow">INSERT</span>
+        <h2 id="insert-title">插入节目</h2>
+        <p id="insert-context" class="modal-subtitle"></p>
       </div>
-      <button class="modal-x" id="insert-close" title="关闭">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="insert-type-switch" role="group" aria-label="节目类型">
-        <button class="btn btn-ghost active" data-insert-type="song">音乐</button>
-        <button class="btn btn-ghost" data-insert-type="slide">幻灯片</button>
-      </div>
-      <div class="field">
-        <label class="field-label">插入位置</label>
-        <select id="insert-position" class="input"></select>
-      </div>
-      <div id="insert-music-fields">
-        <div class="field">
-          <label class="field-label">选择音乐</label>
-          <select id="insert-song" class="input"></select>
-        </div>
-        <label class="toggle insert-toggle">
-          <input type="checkbox" id="insert-auto-play" checked>
-          <span class="toggle-track"></span>
-          <span>进入此项后自动播放</span>
-        </label>
-      </div>
-      <div id="insert-slide-fields" class="hidden">
-        <div class="insert-type-switch compact" role="group" aria-label="幻灯片来源">
-          <button class="btn btn-ghost active" data-slide-source="new">按模板新建</button>
-          <button class="btn btn-ghost" data-slide-source="existing">使用已有页面</button>
-        </div>
-        <div id="insert-slide-new">
-          <div class="field">
-            <label class="field-label">幻灯片模板</label>
-            <select id="insert-template" class="input"></select>
-          </div>
-        </div>
-        <div id="insert-slide-existing" class="hidden">
-          <div class="field">
-            <label class="field-label">已有页面</label>
-            <select id="insert-slide" class="input"></select>
-          </div>
-        </div>
-        <div class="field">
-          <label class="field-label">自动停留</label>
-          <div class="inline-input">
-            <input id="insert-slide-duration" class="input" type="number" min="1" max="3600" value="10">
-            <span>秒</span>
-            <label class="toggle compact-toggle">
-              <input type="checkbox" id="insert-slide-auto" checked>
-              <span class="toggle-track"></span>
-              <span>自动推进</span>
-            </label>
-          </div>
-        </div>
-      </div>
+      <button class="icon-btn subtle modal-x" id="insert-close" type="button"
+              title="关闭" aria-label="关闭">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </header>
+    <div id="insert-body" class="modal-body"></div>
+    <footer class="modal-foot">
       <p id="insert-msg" class="form-msg"></p>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" id="insert-cancel">取消</button>
-      <button class="btn btn-red" id="insert-confirm">插入并准备</button>
-    </div>
-  </div>
+      <button class="btn btn-ghost" id="insert-cancel" type="button">取消</button>
+      <button class="btn btn-primary" id="insert-confirm" type="button" disabled>
+        <i class="fa-solid fa-plus" aria-hidden="true"></i>
+        <span>插入</span>
+      </button>
+    </footer>
+  </section>
 </div>
 
-<!-- ================= 临时上屏 ================= -->
-<div class="modal-mask hidden" id="temp-slide-mask">
-  <div class="modal temp-slide-modal">
-    <div class="modal-head">
+<!-- 倒计时 -->
+<div class="drawer-mask hidden" id="timer-mask">
+  <aside class="tool-drawer" role="dialog" aria-modal="true" aria-labelledby="timer-title">
+    <header class="drawer-head">
       <div>
-        <h2>临时上屏</h2>
-        <p class="hint">不会丢失播放列表位置，返回后可继续</p>
+        <span class="eyebrow">TIMER</span>
+        <h2 id="timer-title">环节计时</h2>
       </div>
-      <button class="modal-x" id="temp-slide-close" title="关闭">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="field">
-        <label class="field-label">已有页面</label>
-        <select id="temp-slide-select" class="input"></select>
+      <button class="icon-btn subtle" id="timer-close" type="button" title="关闭" aria-label="关闭倒计时">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </header>
+    <div class="drawer-body">
+      <div class="timer-top">
+        <span id="timer-status" class="status-pill neutral">未开始</span>
+        <span class="hint">最后 10 秒强化提醒</span>
       </div>
-      <div class="field">
-        <label class="field-label">或按模板快速新建</label>
-        <div class="inline-input">
-          <select id="temp-slide-template" class="input"></select>
-          <button id="temp-slide-create" class="btn btn-ghost btn-sm">新建并上屏</button>
-        </div>
+      <div id="timer-clock" class="timer-clock">05:00</div>
+      <div class="timer-presets">
+        <button class="chip-btn" data-duration="60" type="button">1 分钟</button>
+        <button class="chip-btn" data-duration="180" type="button">3 分钟</button>
+        <button class="chip-btn" data-duration="300" type="button">5 分钟</button>
+        <button class="chip-btn" data-duration="600" type="button">10 分钟</button>
       </div>
-      <label class="toggle insert-toggle">
-        <input type="checkbox" id="temp-slide-keep-audio" checked>
-        <span class="toggle-track"></span>
-        <span>保留当前音乐</span>
-      </label>
-      <p class="hint">临时页面不改变队列当前项；再点「返回队列」即可恢复。</p>
+      <div class="timer-custom">
+        <label for="timer-duration">自定义</label>
+        <input id="timer-duration" class="input" type="number" min="1" max="86400" value="300">
+        <span>秒</span>
+        <button id="timer-set" class="btn btn-ghost btn-sm" type="button">设为</button>
+      </div>
+      <div class="drawer-actions">
+        <button id="timer-start" class="btn btn-primary" type="button">
+          <i class="fa-solid fa-play" aria-hidden="true"></i>
+          <span>开始</span>
+        </button>
+        <button id="timer-pause" class="btn btn-ghost" type="button">
+          <i class="fa-solid fa-pause" aria-hidden="true"></i>
+          <span>暂停</span>
+        </button>
+        <button id="timer-reset" class="btn btn-ghost" type="button">
+          <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+          <span>复位</span>
+        </button>
+      </div>
     </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" id="temp-slide-cancel">取消</button>
-      <button class="btn btn-red" id="temp-slide-apply">临时上屏</button>
-    </div>
-  </div>
+  </aside>
 </div>
 
-<!-- ================= 添加歌曲弹窗 ================= -->
-<div class="modal-mask hidden" id="song-modal-mask">
-  <div class="modal">
-    <div class="modal-head">
-      <h2>添加歌曲</h2>
-      <button class="modal-x" id="modal-close" title="关闭">✕</button>
+<!-- 抽签 -->
+<div class="drawer-mask hidden" id="lottery-mask">
+  <aside class="tool-drawer" role="dialog" aria-modal="true" aria-labelledby="lottery-title">
+    <header class="drawer-head">
+      <div>
+        <span class="eyebrow">LOTTERY</span>
+        <h2 id="lottery-title">随机抽签</h2>
+      </div>
+      <button class="icon-btn subtle" id="lottery-close-drawer" type="button"
+              title="关闭" aria-label="关闭抽签">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </header>
+    <div class="drawer-body">
+      <div class="lottery-summary">
+        <span id="lottery-count" class="status-pill neutral">0 人待抽</span>
+        <span id="lottery-last" class="hint">最近：—</span>
+      </div>
+      <textarea id="lottery-names" class="input lottery-input" rows="9"
+                placeholder="每行一个名字或节目"></textarea>
+      <div class="lottery-meta">
+        <span id="lottery-remaining">待抽 0 人 · 已抽 0 人</span>
+        <span class="hint">已抽中不会重复</span>
+      </div>
+      <div class="drawer-actions wrap">
+        <button id="lottery-save" class="btn btn-ghost btn-sm" type="button">
+          <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
+          <span>保存名单</span>
+        </button>
+        <button id="lottery-reset" class="btn btn-ghost btn-sm danger" type="button">
+          <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+          <span>清空记录</span>
+        </button>
+        <button id="lottery-draw" class="btn btn-primary lottery-draw" type="button">
+          <i class="fa-solid fa-dice" aria-hidden="true"></i>
+          <span>开始抽取</span>
+        </button>
+        <button id="lottery-close" class="btn btn-ghost btn-sm hidden" type="button">
+          <i class="fa-solid fa-arrow-rotate-left" aria-hidden="true"></i>
+          <span>结束并返回</span>
+        </button>
+      </div>
+      <p id="lottery-msg" class="form-msg"></p>
     </div>
-    <div class="modal-body">
-      <div class="field">
-        <label class="field-label">音频文件 <span class="req">必填</span></label>
-        <label class="file-pick">
-          <input type="file" id="f-audio" accept=".mp3,.m4a,.aac,.ogg,.wav">
-          <span class="file-btn btn btn-ghost btn-sm">选择文件</span>
-          <span class="file-name" id="f-audio-name">未选择</span>
-        </label>
-      </div>
-      <div class="field">
-        <label class="field-label">封面图片 <span class="opt">可选</span></label>
-        <label class="file-pick">
-          <input type="file" id="f-cover" accept="image/*">
-          <span class="file-btn btn btn-ghost btn-sm">选择文件</span>
-          <span class="file-name" id="f-cover-name">未选择</span>
-        </label>
-      </div>
-      <div class="field">
-        <label class="field-label">标题</label>
-        <input class="input" id="f-title" placeholder="留空 = 使用文件名">
-      </div>
-      <div class="field">
-        <label class="field-label">歌手</label>
-        <input class="input" id="f-artist" placeholder="可选">
-      </div>
-      <div class="field">
-        <label class="field-label">歌词文件 <span class="opt">可选 · .lrc</span></label>
-        <label class="file-pick">
-          <input type="file" id="f-lyric-add" accept=".lrc">
-          <span class="file-btn btn btn-ghost btn-sm">选择文件</span>
-          <span class="file-name" id="f-lyric-add-name">未选择</span>
-        </label>
-      </div>
-      <p class="form-msg" id="song-form-msg"></p>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" id="modal-cancel">取消</button>
-      <button class="btn btn-red" id="modal-save">保存并添加</button>
-    </div>
-  </div>
+  </aside>
 </div>
 
+<!-- 快捷键 -->
+<div class="modal-mask hidden" id="help-mask">
+  <section class="modal help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <header class="modal-head">
+      <div>
+        <span class="eyebrow">SHORTCUTS</span>
+        <h2 id="help-title">快捷键</h2>
+      </div>
+      <button class="icon-btn subtle modal-x" id="help-close" type="button" title="关闭" aria-label="关闭">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </header>
+    <div class="modal-body shortcut-grid">
+      <span><kbd>↑</kbd><kbd>↓</kbd></span><strong>移动选中项，不上屏</strong>
+      <span><kbd>Enter</kbd></span><strong>上屏幻灯片 / 装填音乐</strong>
+      <span><kbd>Space</kbd></span><strong>播放 / 暂停当前音乐</strong>
+      <span><kbd>Alt</kbd><kbd>←</kbd><kbd>→</kbd></span><strong>实际上一条 / 下一条</strong>
+      <span><kbd>Alt</kbd><kbd>↑</kbd><kbd>↓</kbd></span><strong>调整选中项顺序</strong>
+      <span><kbd>Alt</kbd><kbd>N</kbd></span><strong>在选中项后插入</strong>
+      <span><kbd>Alt</kbd><kbd>R</kbd></span><strong>返回跳出前的队列位置</strong>
+      <span><kbd>Alt</kbd><kbd>T</kbd></span><strong>打开倒计时</strong>
+      <span><kbd>Alt</kbd><kbd>L</kbd></span><strong>打开抽签</strong>
+      <span><kbd>Alt</kbd><kbd>B</kbd></span><strong>熄屏 / 恢复</strong>
+      <span><kbd>Esc</kbd></span><strong>待命或关闭当前面板</strong>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn btn-ghost" id="help-ok" type="button">知道了</button>
+    </footer>
+  </section>
+</div>
+
+<!-- 通用确认 -->
 <div class="modal-mask hidden" id="ui-mask">
-  <div class="modal ui-dialog">
-    <div class="modal-head">
+  <section class="modal ui-dialog" role="dialog" aria-modal="true" aria-labelledby="ui-title">
+    <header class="modal-head">
       <h2 id="ui-title">提示</h2>
-      <button class="modal-x" id="ui-x">✕</button>
-    </div>
+      <button class="icon-btn subtle modal-x" id="ui-x" type="button" title="关闭" aria-label="关闭">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </header>
     <div class="modal-body">
       <p class="ui-body" id="ui-body"></p>
     </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" id="ui-cancel">取消</button>
-      <button class="btn btn-red" id="ui-ok">确定</button>
-    </div>
-  </div>
+    <footer class="modal-foot">
+      <button class="btn btn-ghost" id="ui-cancel" type="button">取消</button>
+      <button class="btn btn-primary" id="ui-ok" type="button">确定</button>
+    </footer>
+  </section>
 </div>
 
-<div id="toast" class="toast hidden" role="status"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script type="module" src="/static/js/admin.js"></script>
 </body>

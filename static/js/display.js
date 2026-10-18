@@ -1,6 +1,6 @@
 // 大屏页面逻辑：渲染状态 + 本地音频播放 + 进度回传
 import { connectWs } from "./ws.js";
-import { cleanupTemplate, renderers } from "./templates.js";
+import { cleanupTemplate, renderTemplate } from "./templates.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -456,9 +456,7 @@ function programsKey(s) {
 function buildSlide(s) {
   const screen = screens.slide;
   const oldRoots = [...screen.children]; // 全部现存根（可能多个：连续重建时旧根可能尚未移除）
-  cleanupTemplate(); // 清理上一模板（如时钟）拥有的定时器
-  const r = renderers[s.slide.templateId] || renderers.welcome;
-  const built = r.build(s.slide.slots);
+  const built = renderTemplate(s.slide.templateId, s.slide.slots);
   slideRoot = built.root;
   slideRoot.dataset.slideId = s.slide.id;
   slideEls = built.els;
@@ -595,7 +593,7 @@ function onState(reason, s) {
       });
     } else if (reason === "volume") {
       audio.volume = s.song.volume;
-    } else if (["breakaway", "resume", "temp-slide", "lottery"].includes(reason)) {
+    } else if (["breakaway", "resume", "lottery"].includes(reason)) {
       // 临时画面与音频解耦：画面切走时是否继续播放完全由 command 状态决定。
       if (s.song.status === "playing") {
         if (unlocked) audio.play().catch(() => {});

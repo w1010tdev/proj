@@ -26,10 +26,8 @@ class ShowState:
         }
         self.lottery: dict = {"status": "idle", "pool": [], "winner": None}
         self.playlist: dict = {
-            "activeId": None, "running": False,
-            "auto": store.get_playlist()["auto"],
+            "activeId": None,
             "breakaway": None,
-            "advanceAt": None,
         }
         self.seq = 0
 
@@ -71,15 +69,9 @@ class ShowState:
             "activeId": active_id if active_index >= 0 else None,
             "index": active_index,
             "total": len(playlist_data["items"]),
-            "auto": playlist_data["auto"],
-            "running": bool(self.playlist["running"] and active_index >= 0),
+            "running": active_index >= 0,
             "breakaway": breakaway,
-            "slideRemaining": None,
         }
-        if self.playlist.get("advanceAt"):
-            playlist["slideRemaining"] = max(
-                0.0, (self.playlist["advanceAt"] - now_ms) / 1000,
-            )
         return {"seq": self.seq, "mode": self.mode, "song": song,
                 "slide": slide, "blackout": self.blackout,
                 "timer": timer, "lottery": lottery, "playlist": playlist}
