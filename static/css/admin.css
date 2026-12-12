@@ -890,6 +890,8 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
 }
 .inspector-section-head strong { font-family: var(--serif); font-size: 12.5px; }
 .inspector-section-head span { color: var(--ink-2); font-size: 9.5px; }
+.asset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.asset-actions .btn { flex: 1 1 auto; }
 .program-highlight-list { display: grid; gap: 6px; }
 .program-highlight-row {
   display: flex;

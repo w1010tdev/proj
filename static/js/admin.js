@@ -747,6 +747,13 @@ function renderSongInspector(box, item, song) {
   note.textContent = "双击左侧条目装填；播放控制位于中央。";
   box.append(note);
 
+  const actions = [["fa-file-lines", song.lyrics_file ? "换歌词" : "加歌词", "",
+                    () => pickLyrics(song)]];
+  if (song.lyrics_file) {
+    actions.push(["fa-eraser", "清歌词", "", () => clearLyrics(song)]);
+  }
+  actions.push(["fa-trash-can", "删除歌曲", "danger", () => deleteSongAsset(song)]);
+  box.append(buildAssetActions("这首歌", actions));
 }
 
 function updateSlideName(slide, value) {
@@ -822,6 +829,129 @@ function renderSlideInspector(box, item, slide) {
   }
   if (slide.templateId === "lottery") {
     box.append(buildLotterySection(slide));
+  }
+
+  box.append(buildAssetActions("这一页", [
+    ["fa-clone", "复制此页", "", () => duplicateSlide(item, slide)],
+    ["fa-trash-can", "删除此页", "danger", () => deleteSlideAsset(slide)],
+  ]));
+}
+
+// ---------- 素材操作：复制 / 删除页面，换 / 清歌词，删除歌曲 ----------
+function buildAssetActions(title, buttons) {
+  const section = el("div", "inspector-section");
+  const head = el("div", "inspector-section-head");
+  head.append(el("strong", null, title), el("span", null, "素材操作"));
+  const row = el("div", "asset-actions");
+  for (const [iconName, label, cls, onClick] of buttons) {
+    const button = el("button", `btn btn-ghost btn-sm ${cls}`.trim());
+    button.type = "button";
+    button.append(icon(iconName), document.createTextNode(label));
+    button.onclick = onClick;
+    row.append(button);
+  }
+  section.append(head, row);
+  return section;
+}
+
+function pickLyrics(song) {
+  const input = el("input");
+  input.type = "file";
+  input.accept = ".lrc";
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append("lyric", file);
+    try {
+      const updated = await api(`/api/songs/${encodeURIComponent(song.id)}/lyrics`,
+                                { method: "POST", body: form });
+      Object.assign(song, updated);
+      renderInspector();
+      showToast("歌词已更新，大屏会按新歌词重新定位");
+    } catch (error) {
+      showToast(error.message || "歌词更新失败");
+    }
+  };
+  input.click();
+}
+
+async function clearLyrics(song) {
+  const ok = await uiDialog({
+    title: "清除歌词",
+    body: `「${song.title || "这首歌"}」的 LRC 会被删除，大屏改为纯文本歌词或不再显示歌词。`,
+    okText: "清除",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/songs/${encodeURIComponent(song.id)}/lyrics`, { method: "DELETE" });
+    song.lyrics_file = null;
+    renderInspector();
+    showToast("歌词已清除");
+  } catch (error) {
+    showToast(error.message || "清除失败");
+  }
+}
+
+async function deleteSongAsset(song) {
+  const ok = await uiDialog({
+    title: "删除歌曲",
+    body: `将从曲库彻底删除「${song.title || song.file}」，音频、封面、歌词文件一并移除，导播列表里引用它的条目也会一起消失。\n此操作不可恢复。`,
+    okText: "删除",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/songs/${encodeURIComponent(song.id)}`, { method: "DELETE" });
+    songs = songs.filter((candidate) => candidate.id !== song.id);
+    await refreshResources();
+    showToast("已从曲库删除");
+  } catch (error) {
+    showToast(error.message || "删除失败");
+  }
+}
+
+async function duplicateSlide(item, slide) {
+  try {
+    const copy = await api(`/api/slides/${encodeURIComponent(slide.id)}/duplicate`,
+                           { method: "POST" });
+    slides.push(copy);
+    // 复制出来的页面立刻插到当前页之后：列表里只有顺序，看不见的页面等于不存在
+    const position = Math.max(0, itemIndex(item.id)) + 1;
+    const next = await api("/api/playlist/items", jsonOptions("POST", {
+      type: "slide", refId: copy.id, position,
+    }));
+    const insertedId = next?.items?.[position]?.id || null;
+    applyPlaylist(next, { select: insertedId, keepSelection: false });
+    showToast("已复制并插到当前页之后，双击后才会改变大屏");
+  } catch (error) {
+    showToast(error.message || "复制失败");
+  }
+}
+
+async function deleteSlideAsset(slide) {
+  const refs = playlist.items.filter(
+    (candidate) => candidate.type === "slide" && candidate.refId === slide.id,
+  ).length;
+  const onAir = activeItem()?.refId === slide.id && activeItem()?.type === "slide";
+  const where = refs
+    ? `导播列表里引用它的 ${refs} 个条目也会一起移除`
+    : "它当前不在导播列表里";
+  const ok = await uiDialog({
+    title: "删除页面",
+    body: `将从内容库彻底删除「${slide.name || "未命名幻灯片"}」，${where}${onAir ? "，大屏会退回待命屏" : ""}。\n此操作不可恢复。`,
+    okText: "删除",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/slides/${encodeURIComponent(slide.id)}`, { method: "DELETE" });
+    slides = slides.filter((candidate) => candidate.id !== slide.id);
+    await refreshResources();
+    showToast("页面已删除");
+  } catch (error) {
+    showToast(error.message || "删除失败");
   }
 }
 
