@@ -523,21 +523,34 @@ async def handle(msg: dict) -> None:
         await emit("timer")
 
     elif t == "song.progress":
+        # 回传必须属于当前槽位的歌：切歌后的迟到进度直接丢弃
+        song_id = msg.get("id")
+        if song_id is not None and song_id != state.song["id"]:
+            return
+        ended = bool(msg.get("ended"))
+        if ended:
+            # 结束事件是一次性的，被 seq 守卫丢掉后台会永远停在「播放中」。
+            # 改用语义守卫：只有服务端仍认为在播时才接受，重新装填后的迟到结束直接忽略。
+            if state.song["status"] != "playing":
+                return
+            state.song["status"] = "stopped"
+            state.bump()
+            await emit("ended")
+            return
         if msg.get("seq", -1) < state.seq:
             return  # 过期回传，丢弃
         d = float(msg.get("duration", 0.0))
         if d <= 0 and state.song["duration"] > 0:
             return  # 该 display 尚未就绪（无时长），回传不可信，避免把总长/进度打回 0
         state.song["position"] = max(0.0, float(msg.get("position", 0.0)))
-        state.song["duration"] = d
-        if msg.get("ended"):
-            state.song["status"] = "stopped"
-            state.bump()
-            await emit("ended")
-        else:
-            await emit("progress", roles=("admin",))  # 仅 admin，避免回弹 display
+        if d > 0:
+            state.song["duration"] = d
+        await emit("progress", roles=("admin",))  # 仅 admin，避免回弹 display
 
     elif t == "song.error":
+        song_id = msg.get("id")
+        if not state.song["id"] or (song_id is not None and song_id != state.song["id"]):
+            return
         state.song["status"] = "stopped"
         state.bump()
         await emit("error")

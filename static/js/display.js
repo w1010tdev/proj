@@ -96,7 +96,7 @@ function ensureAudio() {
     sendProgress(true);
   });
   audio.addEventListener("error", () => {
-    if (audio && audio.src) ws.send({ type: "song.error" });
+    if (audio && audio.src) ws.send({ type: "song.error", id: loadedSongId });
   });
   return audio;
 }
@@ -304,7 +304,14 @@ function renderLyricsUI() {
 function sendProgress(ended) {
   if (!audio) return;
   const d = isFinite(audio.duration) ? audio.duration : 0;
-  ws.send({ type: "song.progress", seq: lastSeq, position: audio.currentTime, duration: d, ended: !!ended });
+  ws.send({
+    type: "song.progress",
+    id: loadedSongId,
+    seq: lastSeq,
+    position: audio.currentTime,
+    duration: d,
+    ended: !!ended,
+  });
 }
 
 setInterval(() => {
@@ -314,11 +321,13 @@ setInterval(() => {
 
 async function loadSong(s) {
   ensureAudio();
-  audioEnded = false;
-  if (loadedSongId !== s.id) {
+  const sameSong = loadedSongId === s.id;
+  if (!sameSong) {
+    audioEnded = false;
     loadedSongId = s.id;
     audio.src = `/media/songs/${s.file}`;
     const meta = await fetchSongData(s.id);
+    if (loadedSongId !== s.id) return; // 等待期间又切了歌：丢弃这份过期素材
     lyricLyrics = meta.lyrics;
     setCover(meta.cover);
     // 换歌：重置到第一句（预览态：loaded 时不出声，歌词停在开头等播放）
@@ -341,7 +350,11 @@ async function loadSong(s) {
   }
   audio.volume = s.volume;
   await waitMetadata();
-  if (Math.abs(audio.currentTime - (s.position || 0)) > 0.5) {
+  if (loadedSongId !== s.id) return; // 元数据等待期间已切歌：别再动播放器
+  // 正在播放的同一首歌以本机时钟为准：服务端 position 只是 500ms 轮询的快照，
+  // 强行对齐会把音乐拽回去（切幻灯片时背景音乐回跳）。装填/换歌/重连才按服务端位置落位。
+  const keepLocalClock = sameSong && s.status === "playing" && !audio.paused;
+  if (!keepLocalClock && Math.abs(audio.currentTime - (s.position || 0)) > 0.5) {
     try { audio.currentTime = s.position || 0; } catch { /* 忽略 */ }
   }
   updateBar();
@@ -535,7 +548,8 @@ function onState(reason, s) {
       if (audioEnded) { audioEnded = false; audio.currentTime = 0; }
       if (unlocked) audio.play().catch(() => {});
       else pendingPlay = true;
-    } else if (reason === "pause") {
+    } else if (reason === "pause" || reason === "standby") {
+      // 待命会把服务端状态压成 paused，大屏必须跟着停，否则后台「已暂停」而现场还在出声
       audio.pause();
     } else if (reason === "seek") {
       waitMetadata().then(() => {
