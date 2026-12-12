@@ -1251,12 +1251,23 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
   gap: 9px;
 }
 .template-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   padding: 7px;
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--ink);
   background: var(--field);
   text-align: left;
+}
+/* 缩略图是 button 的直接子元素时，height:100% 会形成循环依赖（按钮高度按缩略图算），
+   标题和描述就溢出卡片框、被下一行卡片盖住。改为按宽度定比例、由内容撑开卡片高度。 */
+.template-option .slide-thumb {
+  flex: none;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 100 / 26;
 }
 .template-option:hover { border-color: var(--gold); transform: translateY(-1px); }
 .template-option.active { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: rgba(243, 232, 200, .42); }

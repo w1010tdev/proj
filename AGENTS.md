@@ -131,6 +131,7 @@ python -m py_compile app.py state.py store.py
   - `app.on_event("startup")` 在新版 FastAPI 已弃用。
   - `/display?preview=1` 不连接 WS，靠 admin `postMessage` 推单张幻灯片；不要接回广播。
   - 计时后台任务必须先取消旧任务，避免重复结束广播。
+  - `.slide-thumb` 自带 `height:100%` + `contain:strict`，只能放进**高度确定**的容器（`.row-thumb`、`.asset-option .row-thumb`）。作为 auto 高度 `button` 的直接子元素会形成循环依赖：按钮高度按缩略图算，标题和描述溢出卡片框、被下一行卡片盖住（模板卡改用 `aspect-ratio: 100/26` 撑开高度修复）。
   - 模板定时器必须接 `renderTemplate()`/`cleanupTemplate()`；缩略图侧绝不能调用模板 `build()`。
   - Font Awesome 本地路径必须保留 `static/vendor/fontawesome/webfonts/`，否则图标会变成空按钮。
   - `data/slides.json`、`data/playlist.json` 是用户真实内容，测试改动必须还原。
