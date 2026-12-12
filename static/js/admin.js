@@ -699,11 +699,18 @@ function sendPreviewNow() {
   );
 }
 
-$("preview-frame").addEventListener("load", () => {
+const previewFrame = $("preview-frame");
+
+function previewOpened() {
   previewReady = true;
-  previewKey = "";
+  previewKey = ""; // 重新握手后必须重发，不能靠 key 去重
   sendPreviewNow();
-});
+}
+
+previewFrame.addEventListener("load", previewOpened);
+// iframe 可能在模块执行前就已经加载完（本地静态页极快），后续收不到 load 事件，
+// previewReady 会永远是 false → 预览一直停在待命屏、点谁都不更新。补一次主动握手。
+if (previewFrame.contentDocument?.readyState === "complete") previewOpened();
 
 function renderInspector() {
   const item = selectedItem();
