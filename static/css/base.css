@@ -14,10 +14,8 @@
   --gold-soft: #F3E8C8;
   --line: #E8DFCE;
   --ok: #3E7C4F;
-  --radius: 14px;
   --radius-sm: 9px;
   --shadow: 0 10px 30px rgba(74, 60, 40, .08);
-  --shadow-hover: 0 16px 40px rgba(74, 60, 40, .14);
   --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
   --sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --ease: cubic-bezier(.22, .61, .36, 1);
@@ -27,7 +25,6 @@
   --spring-soft: cubic-bezier(.22, 1.35, .36, 1); /* 轻微过冲，避免列表入场发跳 */
   --dur-fast: .16s;
   --dur-normal: .26s;
-  --dur-slow: .52s;
   /* 弹性基准单位：min(100vw, 177.78vh) 的 1%（16:9 时恰好等于 1vw）。
      基准取“可用空间的较小边”，所以任意屏幕比例下尺寸都等比缩放：
      21:9 等超宽屏由高度决定、4:3 等窄屏由宽度决定，都不会溢出或挤压。
@@ -72,45 +69,14 @@ ul, ol { list-style: none; }
 .btn:active { transform: translateY(0) scale(.965); transition-duration: 90ms; }
 .btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
-.btn-red {
-  background: var(--red);
-  color: #FFF9F2;
-  box-shadow: 0 4px 14px rgba(200, 64, 44, .28);
-}
-.btn-red:hover { background: var(--red-deep); box-shadow: 0 6px 18px rgba(200, 64, 44, .34); }
 .btn-ghost { background: var(--card); border-color: var(--line); }
 .btn-ghost:hover { border-color: var(--gold); color: var(--red); }
 .btn-sm { padding: 5px 12px; font-size: 13px; }
-.btn-lg { padding: 12px 26px; font-size: 16px; }
 .danger { color: var(--red); }
 .danger:hover { border-color: var(--red); color: var(--red-deep); }
 
-/* ---------- 卡片 / 输入 ---------- */
-.card {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 20px;
-  animation: fadeUp .48s var(--ease-out);
-}
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.card-head h2 {
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: .5px;
-}
-.card-foot { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
+/* ---------- 输入 ---------- */
 .hint { font-size: 12.5px; color: var(--ink-2); }
-.empty-hint { color: var(--ink-2); font-size: 13px; padding: 12px 2px; }
-.row { display: flex; align-items: center; gap: 8px; }
 
 .input {
   width: 100%;
@@ -129,17 +95,6 @@ ul, ol { list-style: none; }
 .input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 162, 39, .15); }
 .input:focus-visible { outline: none; }
 textarea.input { resize: vertical; line-height: 1.7; }
-
-.badge {
-  display: inline-block;
-  background: var(--red-soft);
-  color: var(--red-deep);
-  border-radius: 999px;
-  padding: 3px 10px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.badge.off { background: var(--bg-soft); color: var(--ink-2); }
 
 input[type="range"] { accent-color: var(--red); }
 

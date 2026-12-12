@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -22,7 +23,15 @@ log = logging.getLogger("party")
 
 STATIC = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="元旦班会展示系统")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    log.info("元旦班会展示系统就绪：/admin（控制台）· /display（大屏）")
+    yield
+    cancel_timer_task()
+
+
+app = FastAPI(title="元旦班会展示系统", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -358,7 +367,8 @@ def activate_playlist_item(item: dict) -> bool:
     return True
 
 
-async def advance_playlist(step: int, wrap: bool = True) -> None:
+async def advance_playlist(step: int) -> None:
+    """按导播列表顺序手动推进；首尾相接（手动导播，不需要「播完即停」语义）。"""
     data = store.get_playlist()
     items = data["items"]
     if not items:
@@ -368,14 +378,7 @@ async def advance_playlist(step: int, wrap: bool = True) -> None:
     if idx < 0:
         idx = 0 if step > 0 else len(items) - 1
     else:
-        idx += step
-        if idx < 0 or idx >= len(items):
-            if not wrap:
-                clear_playlist_runtime()
-                state.bump()
-                await emit("playlist-end")
-                return
-            idx %= len(items)
+        idx = (idx + step) % len(items)
     item = items[idx]
     if not activate_playlist_item(item):
         return
@@ -574,11 +577,6 @@ async def ws_endpoint(ws: WebSocket):
     except Exception:
         log.exception("WS 连接异常")
         hub.remove(cid)
-
-
-@app.on_event("startup")
-async def startup():
-    log.info("元旦班会展示系统就绪：/admin（控制台）· /display（大屏）")
 
 
 if __name__ == "__main__":

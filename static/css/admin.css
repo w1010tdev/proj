@@ -2,10 +2,7 @@
 :root {
   --panel: #FFFDF8;
   --panel-muted: #F6F0E6;
-  --stage: #1F1B18;
-  --stage-2: #29241F;
   --field: #FFFEFB;
-  --danger: #A93222;
   --panel-line: rgba(232, 223, 206, .92);
 }
 
@@ -21,14 +18,6 @@ body {
 
 button, a { -webkit-tap-highlight-color: transparent; }
 .mobile-only { display: none !important; }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-}
 
 .app-shell {
   display: grid;
@@ -185,14 +174,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .icon-btn.subtle { background: transparent; border-color: transparent; }
 .icon-btn.subtle:hover { background: var(--bg-soft); border-color: var(--line); }
 
-.icon-btn-primary {
-  color: #FFF8EF;
-  border-color: var(--red);
-  background: var(--red);
-  box-shadow: 0 5px 14px rgba(200, 64, 44, .22);
-}
-.icon-btn-primary:hover { color: #FFF8EF; background: var(--red-deep); border-color: var(--red-deep); }
-
 .icon-btn-play {
   width: 42px;
   height: 42px;
@@ -274,7 +255,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .kind-pill.slide { color: var(--red-deep); background: var(--red-soft); }
 .kind-pill.song { color: var(--gold-deep); background: var(--gold-soft); }
 .status-pill.live { color: var(--red-deep); background: var(--red-soft); }
-.status-pill.gold { color: var(--gold-deep); background: var(--gold-soft); }
 
 .playlist-list {
   min-height: 0;
@@ -1144,19 +1124,6 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
 .form-msg.ok { color: var(--ok); }
 
 .insert-dialog { width: min(720px, calc(100vw - 40px)); }
-.insert-position-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  color: var(--ink-2);
-  background: rgba(250, 246, 239, .62);
-  font-size: 10.5px;
-}
-.insert-position-line i { color: var(--gold-deep); }
 
 .type-choice {
   display: grid;
