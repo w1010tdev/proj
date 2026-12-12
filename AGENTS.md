@@ -27,11 +27,11 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 - **素材操作**：右侧检查器底部的「素材操作」区块是删除/复制页面、换/清歌词、删除歌曲的唯一前端入口（对应 `POST /api/slides/{id}/duplicate`、`DELETE /api/slides|songs/{id}`、`POST|DELETE /api/songs/{id}/lyrics`）。复制后立刻把副本插到当前页之后并选中（列表里看不见的页面等于不存在）；删除走 `uiDialog` 确认，文案里说明会连带移出导播列表、必要时退回待命屏。
 - **WS 协议**（`app.py handle()`）：
   - 客户端首条必须 `{"type":"hello","role":"admin"|"display"}`，默认 display；服务端回 restore 全量快照。
-  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。
+  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{slideId,index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。`slide.highlight` 是**属性写入**（随时可发、带 `slideId`、写盘），`index` 越界或该页非 program 模板一律归 `-1`。
   - v2 的 `song.select`、`slide.apply`、`stage.tempSlide`、`playlist.auto`，以及旧熄屏/独立抽签/跳出恢复路径均已移除；未知 type 静默忽略。
   - 服务端→客户端：`state`（reason: restore|play|pause|seek|volume|update|highlight|standby|playlist|playlist-config|timer|ended|error|progress）。`progress` 只发给 admin，避免大屏被自己的快照回弹；`ended` 是一次性事件，服务端用「是否仍在 playing」的语义守卫，不用 seq。
 - **删除与运行时收敛**：`DELETE /api/slides|songs/{id}` 会连带移除播放列表引用；若删的正是上屏条目，`sync_playlist_runtime()` 把画面退回待命屏（`mode="idle"` + 清空 slide + 清队列游标 + 音乐压成 paused），随后由端点 `bump()` 并广播 `playlist-config`（管理台据此重拉列表）。**先广播判断、后清状态**：不要在 `sync_playlist_runtime()` 之后再用 `state.slide["id"] == sid` 判断是否上屏，那时状态已被清空。
-- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`，store 中的 slide 另存持久化副本。
+- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`（上屏时由该页持久化属性带过来），store 中的 slide 才是属性的真身；未上屏的改动只写 store、不产生广播。
 - 播放列表 v3 在 `data/playlist.json`；整体 GET/PUT 之外支持 `/api/playlist/items` 插入/删除、`/api/playlist/pages` 原子新建页面并插入、`/api/playlist/order` 重排。v2 的 `autoPlay`/`duration` 在启动迁移时丢弃，但保留 item id、引用与顺序。
 - 随机抽人已并入幻灯片模板：名单、当前结果、已抽名单分别存在 slide slots 的 `participants`、`winner`、`drawn` 中；`winner`/`drawn` 由右侧抽取控制维护，不显示为普通编辑字段。
 
@@ -78,7 +78,7 @@ python -m py_compile app.py state.py store.py
 - **列表与上屏**：单击 `selectItem()` 只改本地状态；`activateItem()` 才发送 `playlist.activate`。底部控制始终针对 `activeId`，不跟随左侧选中项。
 - **播放列表性能**：`renderPlaylist()` 用签名缓存，WS 的进度/状态广播只更新类名，不重建列表；缩略图不建 iframe、不启动模板定时器，行使用 `content-visibility:auto`。
 - **拖拽排序**：`dragover`/`drop` 只绑在 `#playlist-list` 容器上一次（`bindPlaylistDrag`），行会被整体重建、容器常在；落点用 `dropTargetAt(clientY)` 按行中线换算成插入位，行间 17px 的「+」间隙与列表末尾空白都算有效落点。落点等于原位（`from` / `from+1`）时不画金线，避免"显示了却插不进去"。
-- **节目高亮**：只有 `st.mode === "slide"` 且 `st.slide.id === slide.id` 才算上屏，此时行可点、`current` 才显示；未上屏一律 disabled、不画 `current`、预览也发 `highlight:-1`。判断不按 `activeId`，同一页被引用两次时仍算在大屏上。
+- **节目高亮**：高亮是幻灯片**自身属性**（与 `name`、`slots` 同级，存 `slides.json` 的 `highlight`），**任何时刻都能改**，不只上屏时。消息带 `slideId`，服务端先写盘；只有当 `st.mode === "slide"` 且 `st.slide.id === slide.id`（即该页此刻真在屏上）才额外改运行时状态并广播。管理台不按 `activeId` 判断，同一页被引用两次也算上屏；未上屏时行照常可点、`current` 照常显示这页自己的值、预览也照此渲染，标题说明写「上屏时按此高亮播放」。节目列表被删短时服务端把越界下标收回。`setSlideHighlight()` 先改本地再发 `slide.highlight`，预览/缩略图无需等回显。
 - **编辑防抖**：页面名 220ms 合并；槽位提交按 slide id 保存单个计时器，避免每次输入创建新 debounce。编辑器不随每次 state 重建，防止焦点丢失。
 - **滑块**：`bindSlider(root,{onInput,onChange})` 使用 pointer events；拖动只改本地视觉，松手才发 WS，支持方向键。
 - **错误处理**：非关键 `try/catch` 静默；上传/插入错误显示在插入弹窗；移出播放列表走 `uiDialog` 确认。
@@ -119,11 +119,11 @@ python -m py_compile app.py state.py store.py
   - 计时抽屉、待命后双击恢复、随机抽人连续抽取与重置、项目移除确认。
   - 素材操作：复制后副本紧跟当前页并自动选中；删除上屏中的页面会退回待命屏、背景音乐保持 `paused`、管理台列表同步刷新；删除曲库歌曲会清空槽位。
   - 拖拽：行间「+」间隙、末尾空白都能落位；拖到原位不出现金线、松手顺序不变。
-  - 节目高亮：未上屏时行禁用且无选中态，预览不带高亮；上屏后恢复持久化项并实时跟随。
+  - 节目高亮：未上屏时也能选并保存（页面属性，不是运行时开关）；选完再双击上屏，大屏直接用该高亮，不需要上屏后再点一次；上屏中切换仍实时生效；节目删短后越界下标自动收回。
   - 1920×1080、1366×768（必要时 1024 宽）无横向溢出。
 - **已知坑**：
   - `GET /api/slides/{sid}` 不存在（405）；单条读取用列表 + find（歌曲有 GET-by-id）。
-  - snapshot 高亮在 `state.slide.highlight`；store 持久化副本在 slides.json；`slide.highlight` 仅在页面已上屏时生效。持久化值只用于上屏时恢复，未上屏不得显示为已选中。
+  - 高亮是幻灯片属性：真身在 `slides.json` 的 `highlight`，`state.highlight` 是它在上屏期间的运行时副本。写属性走 `slide.highlight{slideId,index}`（随时可发）；只有该页在屏上时才 `bump() + emit("highlight")`，否则不广播也不能假定别的管理台会看到。节目列表被删短时 `normalize_highlight()` 负责把越界下标收回 `-1`。
   - `state.song` 字典必须始终带 `id` 键：`snapshot()` 与 `sync_playlist_runtime()` 都直接索引 `state.song["id"]`。
   - `sync_playlist_runtime()` 只改内存、**不广播**；调用方必须自己 `bump()` + `emit()`。它执行后 `state.slide` 已清空，别再用清空后的字段判断「是否上屏」（旧 `api_delete_slide` 就这么漏掉了广播）。
   - 大屏音频的「停止」以快照里的 `song.status` 兜底（`onState` 末尾），新增 reason 不必再逐个补 `audio.pause()`。
