@@ -22,13 +22,15 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 - **状态流**：每次变更 → 就地改 `ShowState` → `bump()`（seq++）→ `emit(reason)` 广播全量快照。REST `/api/state` 是纯拉取，不广播。
 - **选中与上屏解耦**：管理台 `selectedItemId` 只属于当前浏览器页面，单击列表项仅切换中央预览和右侧编辑器；服务端 `playlist.activeId` 才代表真实上屏/当前音乐。双击幻灯片才 `playlist.activate`，双击音乐只装填为 `loaded`，不自动播放。
 - **手动播放**：v3 没有 `autoPlay`、自动切歌或幻灯片自动推进。`song.progress ended` 只把歌曲标成 `stopped`，当前条目保持不变。
-- **画面与音频解耦**：`mode` 只描述当前屏幕；`song` 可以独立继续播放。激活幻灯片不会清空当前歌曲；播放、暂停、进度和音量由中央音乐控制台或 Space 显式操作。
+- **画面与音频解耦**：`mode` 只描述当前屏幕；`song` 可以独立继续播放。激活幻灯片不会清空当前歌曲；播放、暂停、进度和音量由中央音乐控制台或 Space 显式操作。待命、以及「上屏条目被删掉」都只把音乐压成 `paused` 并保留槽位（可再按播放继续），只有歌曲文件已从曲库删除时才清空槽位。
 - **唯一导播列表**：`playlist.items` 是唯一顺序，v3 条目仅为 `{id,type:"song"|"slide",refId}`。管理台在头尾和每两项之间提供插入点，插入后只选中、不上屏。
+- **素材操作**：右侧检查器底部的「素材操作」区块是删除/复制页面、换/清歌词、删除歌曲的唯一前端入口（对应 `POST /api/slides/{id}/duplicate`、`DELETE /api/slides|songs/{id}`、`POST|DELETE /api/songs/{id}/lyrics`）。复制后立刻把副本插到当前页之后并选中（列表里看不见的页面等于不存在）；删除走 `uiDialog` 确认，文案里说明会连带移出导播列表、必要时退回待命屏。
 - **WS 协议**（`app.py handle()`）：
   - 客户端首条必须 `{"type":"hello","role":"admin"|"display"}`，默认 display；服务端回 restore 全量快照。
-  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{...}`、`song.error`。
+  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。
   - v2 的 `song.select`、`slide.apply`、`stage.tempSlide`、`playlist.auto`，以及旧熄屏/独立抽签/跳出恢复路径均已移除；未知 type 静默忽略。
-  - 服务端→客户端：`state`（reason: restore|select|play|pause|seek|volume|apply|update|highlight|standby|playlist|playlist-config|timer|ended|error）+ `progress`/`ended`。
+  - 服务端→客户端：`state`（reason: restore|play|pause|seek|volume|update|highlight|standby|playlist|playlist-config|timer|ended|error|progress）。`progress` 只发给 admin，避免大屏被自己的快照回弹；`ended` 是一次性事件，服务端用「是否仍在 playing」的语义守卫，不用 seq。
+- **删除与运行时收敛**：`DELETE /api/slides|songs/{id}` 会连带移除播放列表引用；若删的正是上屏条目，`sync_playlist_runtime()` 把画面退回待命屏（`mode="idle"` + 清空 slide + 清队列游标 + 音乐压成 paused），随后由端点 `bump()` 并广播 `playlist-config`（管理台据此重拉列表）。**先广播判断、后清状态**：不要在 `sync_playlist_runtime()` 之后再用 `state.slide["id"] == sid` 判断是否上屏，那时状态已被清空。
 - 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`，store 中的 slide 另存持久化副本。
 - 播放列表 v3 在 `data/playlist.json`；整体 GET/PUT 之外支持 `/api/playlist/items` 插入/删除、`/api/playlist/pages` 原子新建页面并插入、`/api/playlist/order` 重排。v2 的 `autoPlay`/`duration` 在启动迁移时丢弃，但保留 item id、引用与顺序。
 - 随机抽人已并入幻灯片模板：名单、当前结果、已抽名单分别存在 slide slots 的 `participants`、`winner`、`drawn` 中；`winner`/`drawn` 由右侧抽取控制维护，不显示为普通编辑字段。
@@ -113,11 +115,14 @@ python -m py_compile app.py state.py store.py
   - 每个插入点都打开同一插入流程；插入后自动选中但不上屏；移除后顺序恢复。
   - 幻灯片非上屏编辑只改预览；上屏中的编辑才实时广播。
   - 计时抽屉、待命后双击恢复、随机抽人连续抽取与重置、项目移除确认。
+  - 素材操作：复制后副本紧跟当前页并自动选中；删除上屏中的页面会退回待命屏、背景音乐保持 `paused`、管理台列表同步刷新；删除曲库歌曲会清空槽位。
   - 1920×1080、1366×768（必要时 1024 宽）无横向溢出。
 - **已知坑**：
   - `GET /api/slides/{sid}` 不存在（405）；单条读取用列表 + find（歌曲有 GET-by-id）。
   - snapshot 高亮在 `state.slide.highlight`；store 持久化副本在 slides.json；`slide.highlight` 仅在页面已上屏时生效。
-  - `DELETE /api/songs/{sid}` 会读 `state.song["id"]`，歌曲字典必须始终带该键。
+  - `state.song` 字典必须始终带 `id` 键：`snapshot()` 与 `sync_playlist_runtime()` 都直接索引 `state.song["id"]`。
+  - `sync_playlist_runtime()` 只改内存、**不广播**；调用方必须自己 `bump()` + `emit()`。它执行后 `state.slide` 已清空，别再用清空后的字段判断「是否上屏」（旧 `api_delete_slide` 就这么漏掉了广播）。
+  - 大屏音频的「停止」以快照里的 `song.status` 兜底（`onState` 末尾），新增 reason 不必再逐个补 `audio.pause()`。
   - REST `PUT /api/slides/{sid}` 与 WS `slide.update` 是两条并行写路径；REST 仅上屏时广播。
   - `app.on_event("startup")` 在新版 FastAPI 已弃用。
   - `/display?preview=1` 不连接 WS，靠 admin `postMessage` 推单张幻灯片；不要接回广播。
