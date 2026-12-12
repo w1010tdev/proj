@@ -77,6 +77,8 @@ python -m py_compile app.py state.py store.py
 - **JS DOM 构建**：一律 `el(tag, cls, text)` 工厂，**禁用 innerHTML 拼动态内容**；状态用 `classList.toggle`；`$ = getElementById`。
 - **列表与上屏**：单击 `selectItem()` 只改本地状态；`activateItem()` 才发送 `playlist.activate`。底部控制始终针对 `activeId`，不跟随左侧选中项。
 - **播放列表性能**：`renderPlaylist()` 用签名缓存，WS 的进度/状态广播只更新类名，不重建列表；缩略图不建 iframe、不启动模板定时器，行使用 `content-visibility:auto`。
+- **拖拽排序**：`dragover`/`drop` 只绑在 `#playlist-list` 容器上一次（`bindPlaylistDrag`），行会被整体重建、容器常在；落点用 `dropTargetAt(clientY)` 按行中线换算成插入位，行间 17px 的「+」间隙与列表末尾空白都算有效落点。落点等于原位（`from` / `from+1`）时不画金线，避免"显示了却插不进去"。
+- **节目高亮**：只有 `st.mode === "slide"` 且 `st.slide.id === slide.id` 才算上屏，此时行可点、`current` 才显示；未上屏一律 disabled、不画 `current`、预览也发 `highlight:-1`。判断不按 `activeId`，同一页被引用两次时仍算在大屏上。
 - **编辑防抖**：页面名 220ms 合并；槽位提交按 slide id 保存单个计时器，避免每次输入创建新 debounce。编辑器不随每次 state 重建，防止焦点丢失。
 - **滑块**：`bindSlider(root,{onInput,onChange})` 使用 pointer events；拖动只改本地视觉，松手才发 WS，支持方向键。
 - **错误处理**：非关键 `try/catch` 静默；上传/插入错误显示在插入弹窗；移出播放列表走 `uiDialog` 确认。
@@ -116,10 +118,12 @@ python -m py_compile app.py state.py store.py
   - 幻灯片非上屏编辑只改预览；上屏中的编辑才实时广播。
   - 计时抽屉、待命后双击恢复、随机抽人连续抽取与重置、项目移除确认。
   - 素材操作：复制后副本紧跟当前页并自动选中；删除上屏中的页面会退回待命屏、背景音乐保持 `paused`、管理台列表同步刷新；删除曲库歌曲会清空槽位。
+  - 拖拽：行间「+」间隙、末尾空白都能落位；拖到原位不出现金线、松手顺序不变。
+  - 节目高亮：未上屏时行禁用且无选中态，预览不带高亮；上屏后恢复持久化项并实时跟随。
   - 1920×1080、1366×768（必要时 1024 宽）无横向溢出。
 - **已知坑**：
   - `GET /api/slides/{sid}` 不存在（405）；单条读取用列表 + find（歌曲有 GET-by-id）。
-  - snapshot 高亮在 `state.slide.highlight`；store 持久化副本在 slides.json；`slide.highlight` 仅在页面已上屏时生效。
+  - snapshot 高亮在 `state.slide.highlight`；store 持久化副本在 slides.json；`slide.highlight` 仅在页面已上屏时生效。持久化值只用于上屏时恢复，未上屏不得显示为已选中。
   - `state.song` 字典必须始终带 `id` 键：`snapshot()` 与 `sync_playlist_runtime()` 都直接索引 `state.song["id"]`。
   - `sync_playlist_runtime()` 只改内存、**不广播**；调用方必须自己 `bump()` + `emit()`。它执行后 `state.slide` 已清空，别再用清空后的字段判断「是否上屏」（旧 `api_delete_slide` 就这么漏掉了广播）。
   - 大屏音频的「停止」以快照里的 `song.status` 兜底（`onState` 末尾），新增 reason 不必再逐个补 `audio.pause()`。
