@@ -725,14 +725,12 @@ function sendPreviewNow() {
     if (!asset) clearPreview();
     return;
   }
-  // 未上屏的页面在预览里不画高亮：高亮只能上屏后现场切，预览不能提前"替它选好"。
-  const onScreen = st?.mode === "slide" && st?.slide?.id === asset.id;
-  const payload = onScreen ? asset : { ...asset, highlight: -1 };
-  const key = JSON.stringify(payload);
+  // 高亮是页面自身的属性，预览按原件画（未上屏也照此显示，上屏后大屏同样如此）。
+  const key = JSON.stringify(asset);
   if (key === previewKey) return;
   previewKey = key;
   $("preview-frame").contentWindow?.postMessage(
-    { type: "preview-slide", slide: payload },
+    { type: "preview-slide", slide: asset },
     location.origin,
   );
 }
@@ -1062,12 +1060,24 @@ function buildProgramHighlightSection(item, slide) {
   programHighlightKey = "";
   const section = el("section", "inspector-section");
   const head = el("div", "inspector-section-head");
-  head.append(el("strong", null, "节目高亮"), el("span", null, "仅在页面已上屏时生效"));
+  head.append(el("strong", null, "节目高亮"), el("span", null, "可随时切换，上屏即生效"));
   const list = el("div", "program-highlight-list");
   list.id = "program-highlight-list";
   section.append(head, list);
   requestAnimationFrame(() => updateProgramHighlightControls());
   return section;
+}
+
+function setSlideHighlight(slide, index) {
+  // 高亮是这页自己的属性：本地先改，预览/缩略图立刻跟上，再让服务端写盘；
+  // 上屏中的页面服务端会额外广播，大屏无需等回显。
+  slide.highlight = index;
+  programHighlightKey = "";
+  updateProgramHighlightControls();
+  if (selectedItem()?.type === "slide" && selectedItem()?.refId === slide.id) {
+    sendPreview();
+  }
+  ws.send({ type: "slide.highlight", slideId: slide.id, index });
 }
 
 function updateProgramHighlightControls() {
@@ -1076,10 +1086,9 @@ function updateProgramHighlightControls() {
   const item = selectedItem();
   const slide = item?.type === "slide" ? assetFor(item) : null;
   if (!slide || slide.templateId !== "program") return;
-  // 判断依据是「这张页面此刻是否真的在大屏上」（按 slide id，同一页被引用两次也算），
-  // 未上屏时既不能选，也不把上次的高亮画成「已选中」。
+  // 高亮是持久化属性：未上屏也能选，会跟着页面上屏；上屏中则取运行时真值。
   const onScreen = st?.mode === "slide" && st?.slide?.id === slide.id;
-  const current = onScreen ? st?.slide?.highlight ?? -1 : -1;
+  const current = onScreen ? st?.slide?.highlight ?? -1 : slide.highlight ?? -1;
   const programs = slide.slots?.programs || [];
   const key = JSON.stringify([item.id, onScreen, current, programs]);
   if (key === programHighlightKey) return;
@@ -1087,7 +1096,7 @@ function updateProgramHighlightControls() {
   const head = list.parentElement?.querySelector(".inspector-section-head");
   head?.querySelector(".mini-action")?.remove();
   head?.querySelector("span")?.replaceChildren(
-    document.createTextNode(onScreen ? "点击切换，立即同步大屏" : "上屏后才能切换"),
+    document.createTextNode(onScreen ? "点击切换，立即同步大屏" : "上屏时按此高亮播放"),
   );
   list.textContent = "";
   if (!programs.length) {
@@ -1097,25 +1106,17 @@ function updateProgramHighlightControls() {
   programs.forEach((program, index) => {
     const row = el("button", "program-highlight-row");
     row.type = "button";
-    row.disabled = !onScreen;
-    row.classList.toggle("current", onScreen && index === current);
+    row.classList.toggle("current", index === current);
     row.append(icon("fa-crosshairs"), el("span", null, program || "未命名节目"));
-    row.onclick = () => {
-      if (!onScreen) return;
-      ws.send({ type: "slide.highlight", index });
-    };
+    row.onclick = () => setSlideHighlight(slide, index);
     list.append(row);
   });
   const clear = el("button", "mini-action");
   clear.type = "button";
   clear.title = "清除高亮";
   clear.setAttribute("aria-label", "清除高亮");
-  clear.disabled = !onScreen;
   clear.append(icon("fa-ban"));
-  clear.onclick = () => {
-    if (!onScreen) return;
-    ws.send({ type: "slide.highlight", index: -1 });
-  };
+  clear.onclick = () => setSlideHighlight(slide, -1);
   head?.append(clear);
 }
 

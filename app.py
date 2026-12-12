@@ -130,8 +130,15 @@ async def api_update_slide(sid: str, body: SlidePatch):
     s = store.update_slide(sid, name=body.name, slots=body.slots)
     if not s:
         raise HTTPException(404, "幻灯片不存在")
+    if body.slots is not None:
+        hl = normalize_highlight(s)
+        if hl != s.get("highlight"):
+            s = store.update_slide(sid, highlight=hl)
     if state.slide and state.slide["id"] == sid and body.slots is not None:
         state.slide["slots"] = body.slots
+        if state.highlight != s["highlight"]:
+            state.highlight = s["highlight"]
+            state.slide["highlight"] = s["highlight"]
         state.bump()
         await emit("update")
     return s
@@ -291,6 +298,17 @@ def clear_song_slot() -> None:
                   "volume": state.song["volume"]}
 
 
+def normalize_highlight(slide: dict) -> int:
+    """该页合法的持久化高亮。节目列表被删短后越界的下标要收回 -1。"""
+    rows = (slide.get("slots") or {}).get("programs") or []
+    if slide.get("templateId") != "program" or not rows:
+        return -1
+    hl = slide.get("highlight", -1)
+    if not isinstance(hl, int) or hl < 0:
+        return -1
+    return min(hl, len(rows) - 1)
+
+
 def activate_slide(slide: dict) -> None:
     """切换到某张幻灯片。画面与音频解耦：切页从不打断正在播放的背景音乐。"""
     state.slide = dict(slide)
@@ -442,28 +460,40 @@ async def handle(msg: dict) -> None:
             slide["name"] = name
         if isinstance(slots, dict):
             slide["slots"] = slots
-        store.update_slide(slide["id"], name=slide.get("name"), slots=slide.get("slots"))
+        # 节目列表被删短时，顺手把越界的高亮收回，避免磁盘上留一个指着空行的下标。
+        slide["highlight"] = normalize_highlight(slide)
+        store.update_slide(slide["id"], name=slide.get("name"),
+                           slots=slide.get("slots"), highlight=slide["highlight"])
         if state.slide and state.slide["id"] == slide["id"]:
             if isinstance(name, str):
                 state.slide["name"] = slide["name"]
             if isinstance(slots, dict):
                 state.slide["slots"] = slots
+            if state.highlight != slide["highlight"]:
+                state.highlight = slide["highlight"]
+                state.slide["highlight"] = slide["highlight"]
             state.bump()
             await emit("update")
 
     elif t == "slide.highlight":
-        if not (state.slide and state.slide["templateId"] == "program"):
+        # 高亮是幻灯片自身的属性（和标题、节目列表同级）：未上屏也能随时改并写盘，
+        # 只有该页此刻真的在屏上时才动运行时状态并广播。
+        sid = msg.get("slideId") or (state.slide["id"] if state.slide else None)
+        slide = store.get_slide(sid) if isinstance(sid, str) else None
+        if not slide or slide.get("templateId") != "program":
             return
         idx = msg.get("index", -1)
-        rows = (state.slide.get("slots") or {}).get("programs") or []
+        rows = (slide.get("slots") or {}).get("programs") or []
         if not isinstance(idx, int) or idx < 0 or not rows:
-            state.highlight = -1
+            highlight = -1
         else:
-            state.highlight = min(idx, len(rows) - 1)
-        # 高亮持久化：写回幻灯片数据（切走再切回仍保留）
-        store.update_slide(state.slide["id"], highlight=state.highlight)
-        state.bump()
-        await emit("highlight")
+            highlight = min(idx, len(rows) - 1)
+        store.update_slide(sid, highlight=highlight)
+        if state.slide and state.slide["id"] == sid:
+            state.highlight = highlight
+            state.slide["highlight"] = highlight
+            state.bump()
+            await emit("highlight")
 
     elif t == "stage.prev" or t == "stage.next":
         step = -1 if t == "stage.prev" else 1
