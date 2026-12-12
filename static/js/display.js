@@ -533,8 +533,8 @@ function onState(reason, s) {
 
   // 音频（与画面模式无关，幻灯片下可继续播放背景音乐）
   const songIdentity = s.song.id || null;
-  const songNeedsSync = reason === "restore" || reason === "select"
-    || reason === "playlist" || songIdentity !== loadedSongId;
+  const songNeedsSync = reason === "restore" || reason === "playlist"
+    || songIdentity !== loadedSongId;
   if (songNeedsSync) {
     if (s.song.id) {
       songTitle.textContent = s.song.title || "";
@@ -565,6 +565,13 @@ function onState(reason, s) {
       audioEnded = true;
     }
   }
+  // 兜底：停止方向以服务端快照为唯一事实源。任何原因（apply / playlist-config /
+  // standby …）只要说「不在播」，本地就必须停，否则后台显示已暂停、现场还在出声。
+  if (audio && loadedSongId && loadedSongId === s.song.id
+      && s.song.status !== "playing" && !audio.paused) {
+    audio.pause();
+  }
+  if (s.song.status !== "playing") pendingPlay = false;
 
   // 画面
   if (s.mode !== "slide") cleanupTemplate();
@@ -576,7 +583,7 @@ function onState(reason, s) {
   } else if (s.mode === "slide" && s.slide) {
     showScreen("slide");
     unlockEl.classList.add("hidden"); // 幻灯片不需要解锁，别挡画面
-    if (reason === "apply" || reason === "restore" || !slideRoot) buildSlide(s);
+    if (reason === "restore" || !slideRoot) buildSlide(s);
     else patchSlide(s);
   } else {
     showScreen("idle");

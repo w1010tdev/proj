@@ -149,12 +149,10 @@ async def api_duplicate_slide(sid: str):
 async def api_delete_slide(sid: str):
     if not store.delete_slide(sid):
         raise HTTPException(404, "幻灯片不存在")
+    # 引用被一并移除：若正上屏则 sync 会退回待命屏，这里只负责广播这次变化
     sync_playlist_runtime()
-    if state.slide and state.slide["id"] == sid:
-        state.slide = None
-        state.highlight = -1
-        state.bump()
-        await emit("apply")
+    state.bump()
+    await emit("playlist-config")
     return {"ok": True}
 
 
@@ -204,13 +202,10 @@ async def api_clear_lyrics(sid: str):
 async def api_delete_song(sid: str):
     if not store.delete_song(sid):
         raise HTTPException(404, "歌曲不存在")
+    # 引用被一并移除；若这首正占着槽位，sync 会清槽（文件已删除，不能留着播）
     sync_playlist_runtime()
-    if state.song["id"] == sid:
-        state.song = {"id": None, "file": "", "title": "", "artist": "",
-                      "status": "stopped", "position": 0.0, "duration": 0.0,
-                      "volume": state.song["volume"]}
-        state.bump()
-        await emit("select")
+    state.bump()
+    await emit("playlist-config")
     return {"ok": True}
 
 
@@ -296,12 +291,11 @@ def clear_song_slot() -> None:
                   "volume": state.song["volume"]}
 
 
-def activate_slide(slide: dict, clear_song: bool = True) -> None:
+def activate_slide(slide: dict) -> None:
+    """切换到某张幻灯片。画面与音频解耦：切页从不打断正在播放的背景音乐。"""
     state.slide = dict(slide)
     state.highlight = slide.get("highlight", -1)
     state.mode = "slide"
-    if clear_song:
-        clear_song_slot()
     state.bump()
 
 
@@ -349,7 +343,7 @@ def activate_playlist_item(item: dict) -> bool:
         if not slide:
             return False
         # 幻灯片与音频解耦：切页不会打断正在播放的背景音乐。
-        activate_slide(slide, clear_song=False)
+        activate_slide(slide)
     else:
         song = store.get_song(item["refId"])
         if not song:
@@ -386,19 +380,26 @@ async def advance_playlist(step: int) -> None:
 
 
 def sync_playlist_runtime() -> None:
+    """播放列表/曲库结构变更后校正运行时。
+
+    两件事：
+    1. 槽位里的歌若已从曲库删除（文件也没了），必须清槽，否则大屏去加载不存在的文件；
+    2. 上屏条目消失时退回待命屏。画面与音频解耦：退回待命等同 stage.standby，
+       只把音乐压成 paused、保留槽位（可以再按播放继续），不静默抹掉正在播的音乐。
+    """
+    if state.song["id"] and not store.get_song(state.song["id"]):
+        clear_song_slot()
+    if state.playlist["activeId"] is None:
+        return
     data = store.get_playlist()
-    had_active = state.playlist["activeId"] is not None
-    active = next(
-        (item for item in data["items"] if item["id"] == state.playlist["activeId"]),
-        None,
-    )
-    if not active:
-        clear_playlist_runtime()
-        if had_active:
-            state.mode = "idle"
-            state.slide = None
-            state.highlight = -1
-            clear_song_slot()
+    if any(item["id"] == state.playlist["activeId"] for item in data["items"]):
+        return
+    clear_playlist_runtime()
+    state.mode = "idle"
+    state.slide = None
+    state.highlight = -1
+    if state.song["status"] == "playing":
+        state.song["status"] = "paused"
 
 
 async def handle(msg: dict) -> None:
