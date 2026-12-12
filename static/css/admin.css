@@ -265,6 +265,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
   scrollbar-color: #D7CCBA transparent;
 }
 
+/* 拖动排序期间隐掉「+」插入点，避免和金线抢视觉 */
+.playlist-list.is-sorting .slot-add {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .playlist-gap {
   height: 17px;
   position: relative;
@@ -906,6 +912,12 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
   text-align: left;
 }
 .program-highlight-row:hover { border-color: var(--gold); }
+.program-highlight-row:disabled {
+  opacity: .46;
+  cursor: not-allowed;
+  background: rgba(250, 246, 239, .5);
+}
+.program-highlight-row:disabled:hover { border-color: var(--line); }
 .program-highlight-row.current {
   color: var(--red-deep);
   border-color: var(--red);

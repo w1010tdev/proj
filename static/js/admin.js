@@ -77,8 +77,7 @@ let previewReady = false;
 let previewKey = "";
 let playlistSignature = "";
 let dragItemId = null;
-let dragOverId = null;
-let dragAfter = false;
+let dragMarkKey = "";
 let playlistRevision = 0;
 let musicSeekDragging = false;
 let programHighlightKey = "";
@@ -359,6 +358,69 @@ function updateRowsForSlide(slideId) {
     .forEach(updateRowTitle);
 }
 
+/** 指针落点 → 插入位。中点以上算「插到本行之前」，中点以下继续往后找，
+ *  最后兜底「插到末尾」，这样间隙、列表内边距和末尾空白都不会吞掉落点。 */
+function dropTargetAt(clientY) {
+  const list = $("playlist-list");
+  const rows = list ? [...list.querySelectorAll(".playlist-row")] : [];
+  if (!rows.length) return null;
+  for (let i = 0; i < rows.length; i += 1) {
+    const rect = rows[i].getBoundingClientRect();
+    if (clientY < rect.top + rect.height / 2) {
+      return { row: rows[i], position: i, after: false };
+    }
+  }
+  return { row: rows[rows.length - 1], position: rows.length, after: true };
+}
+
+function clearDropMarks() {
+  dragMarkKey = "";
+  $("playlist-list")?.querySelectorAll(".drop-before,.drop-after")
+    .forEach((node) => node.classList.remove("drop-before", "drop-after"));
+}
+
+function endPlaylistDrag() {
+  dragItemId = null;
+  clearDropMarks();
+  const list = $("playlist-list");
+  list?.classList.remove("is-sorting");
+  list?.querySelectorAll(".playlist-row.dragging")
+    .forEach((node) => node.classList.remove("dragging"));
+}
+
+/** 拖放绑在列表容器上（一次性），行级不再各挂一套：行会被整体重建，
+ *  而容器常在，间隙/边距也一样能接住 dragover 与 drop。 */
+function bindPlaylistDrag() {
+  const list = $("playlist-list");
+  if (!list || list.dataset.dragBound === "1") return;
+  list.dataset.dragBound = "1";
+
+  list.addEventListener("dragover", (event) => {
+    if (!dragItemId) return;
+    const target = dropTargetAt(event.clientY);
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const markKey = `${target.row.dataset.itemId}:${target.after ? "after" : "before"}`;
+    if (markKey === dragMarkKey) return;
+    clearDropMarks();
+    dragMarkKey = markKey;
+    // 落点等于原位时不画金线：画了却插不进去比不画更糟
+    const from = itemIndex(dragItemId);
+    if (target.position === from || target.position === from + 1) return;
+    target.row.classList.add(target.after ? "drop-after" : "drop-before");
+  });
+
+  list.addEventListener("drop", (event) => {
+    if (!dragItemId) return;
+    event.preventDefault();
+    const movingId = dragItemId;
+    const target = dropTargetAt(event.clientY);
+    endPlaylistDrag();
+    if (target) dropPlaylistItem(movingId, target.position);
+  });
+}
+
 function renderPlaylist() {
   const signature = playlistRenderKey();
   if (signature === playlistSignature) {
@@ -440,38 +502,11 @@ function renderPlaylist() {
     row.addEventListener("dragstart", (event) => {
       dragItemId = item.id;
       row.classList.add("dragging");
+      list.classList.add("is-sorting");
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", item.id);
     });
-    row.addEventListener("dragend", () => {
-      dragItemId = null;
-      dragOverId = null;
-      row.classList.remove("dragging");
-      list.querySelectorAll(".drop-before,.drop-after").forEach((node) => {
-        node.classList.remove("drop-before", "drop-after");
-      });
-    });
-    row.addEventListener("dragover", (event) => {
-      if (!dragItemId || dragItemId === item.id) return;
-      event.preventDefault();
-      const rect = row.getBoundingClientRect();
-      const after = event.clientY >= rect.top + rect.height / 2;
-      if (dragOverId !== item.id || dragAfter !== after) {
-        list.querySelectorAll(".drop-before,.drop-after").forEach((node) => {
-          node.classList.remove("drop-before", "drop-after");
-        });
-        dragOverId = item.id;
-        dragAfter = after;
-        row.classList.add(after ? "drop-after" : "drop-before");
-      }
-    });
-    row.addEventListener("drop", (event) => {
-      if (!dragItemId || dragItemId === item.id) return;
-      event.preventDefault();
-      const rect = row.getBoundingClientRect();
-      const after = event.clientY >= rect.top + rect.height / 2;
-      dropPlaylistItem(dragItemId, i + (after ? 1 : 0));
-    });
+    row.addEventListener("dragend", endPlaylistDrag);
     fragment.append(row);
   }
 
@@ -690,11 +725,14 @@ function sendPreviewNow() {
     if (!asset) clearPreview();
     return;
   }
-  const key = JSON.stringify(asset);
+  // 未上屏的页面在预览里不画高亮：高亮只能上屏后现场切，预览不能提前"替它选好"。
+  const onScreen = st?.mode === "slide" && st?.slide?.id === asset.id;
+  const payload = onScreen ? asset : { ...asset, highlight: -1 };
+  const key = JSON.stringify(payload);
   if (key === previewKey) return;
   previewKey = key;
   $("preview-frame").contentWindow?.postMessage(
-    { type: "preview-slide", slide: asset },
+    { type: "preview-slide", slide: payload },
     location.origin,
   );
 }
@@ -1038,14 +1076,19 @@ function updateProgramHighlightControls() {
   const item = selectedItem();
   const slide = item?.type === "slide" ? assetFor(item) : null;
   if (!slide || slide.templateId !== "program") return;
-  const active = st?.playlist?.activeId === item.id && st?.slide?.id === slide.id;
-  const current = active ? st?.slide?.highlight ?? -1 : slide.highlight ?? -1;
+  // 判断依据是「这张页面此刻是否真的在大屏上」（按 slide id，同一页被引用两次也算），
+  // 未上屏时既不能选，也不把上次的高亮画成「已选中」。
+  const onScreen = st?.mode === "slide" && st?.slide?.id === slide.id;
+  const current = onScreen ? st?.slide?.highlight ?? -1 : -1;
   const programs = slide.slots?.programs || [];
-  const key = JSON.stringify([item.id, active, current, programs]);
+  const key = JSON.stringify([item.id, onScreen, current, programs]);
   if (key === programHighlightKey) return;
   programHighlightKey = key;
   const head = list.parentElement?.querySelector(".inspector-section-head");
   head?.querySelector(".mini-action")?.remove();
+  head?.querySelector("span")?.replaceChildren(
+    document.createTextNode(onScreen ? "点击切换，立即同步大屏" : "上屏后才能切换"),
+  );
   list.textContent = "";
   if (!programs.length) {
     list.append(el("p", "editor-hint", "先在节目列表中加入节目。"));
@@ -1054,19 +1097,25 @@ function updateProgramHighlightControls() {
   programs.forEach((program, index) => {
     const row = el("button", "program-highlight-row");
     row.type = "button";
-    row.disabled = !active;
-    row.classList.toggle("current", index === current);
+    row.disabled = !onScreen;
+    row.classList.toggle("current", onScreen && index === current);
     row.append(icon("fa-crosshairs"), el("span", null, program || "未命名节目"));
-    row.onclick = () => ws.send({ type: "slide.highlight", index });
+    row.onclick = () => {
+      if (!onScreen) return;
+      ws.send({ type: "slide.highlight", index });
+    };
     list.append(row);
   });
   const clear = el("button", "mini-action");
   clear.type = "button";
   clear.title = "清除高亮";
   clear.setAttribute("aria-label", "清除高亮");
-  clear.disabled = !active;
+  clear.disabled = !onScreen;
   clear.append(icon("fa-ban"));
-  clear.onclick = () => ws.send({ type: "slide.highlight", index: -1 });
+  clear.onclick = () => {
+    if (!onScreen) return;
+    ws.send({ type: "slide.highlight", index: -1 });
+  };
   head?.append(clear);
 }
 
@@ -1745,6 +1794,8 @@ function onState(reason, state) {
     }
   }
   syncSlideFromState(state);
+  // 上屏/待命都会改变预览该不该画高亮，这里无条件走一次（内部按内容去重）
+  sendPreview();
   syncTimerState(state.timer);
   updateStageStatus();
   updateMusicStage();
@@ -1904,6 +1955,7 @@ const ws = connectWs({
 
 async function init() {
   try {
+    bindPlaylistDrag();
     await refreshResources();
     initialSelectionDone = true;
     updateSelectionClasses();
