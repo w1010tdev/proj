@@ -263,13 +263,20 @@ function scrollLyricTo(i, animate) {
   if (!stage.clientHeight) return; // 屏被隐藏（如幻灯片模式下放着音乐）：等切回歌曲屏再定位
   const y = Math.round(stage.clientHeight / 2 - (row.offsetTop + row.offsetHeight / 2));
   if (animate && y === lyricY) return; // 目标未变：别动，免得打断进行中的过渡
+  const dist = lyricY === null ? 0 : Math.abs(y - lyricY);
   lyricY = y;
-  if (!animate) lyricTrack.style.transition = "none";
-  lyricTrack.style.transform = `translateY(${y}px)`;
   if (!animate) {
+    lyricTrack.style.transition = "none";
+    lyricTrack.style.transform = `translateY(${y}px)`;
     void lyricTrack.offsetHeight; // 强制落位，避免下次过渡从旧位置滑过来
     lyricTrack.style.transition = "";
+    return;
   }
+  // 时长随位移自适应：短句（64px）约 .46s，长句（200px+）约 .74s。
+  // 固定时长会让长句显得仓促、短句显得拖沓——这正是「不够丝滑」的来源之一。
+  const dur = Math.min(0.74, Math.max(0.46, 0.4 + dist / 480));
+  lyricTrack.style.transition = `transform ${dur.toFixed(3)}s var(--ease-out)`;
+  lyricTrack.style.transform = `translateY(${y}px)`;
 }
 
 function setLyricIndex(i, animate = true) {
@@ -310,12 +317,18 @@ function sweepTick() {
   applySweep();
 }
 
+// 把焦点行对齐到 audio.currentTime。播放中由 lyricTick 每帧调，
+// 暂停态 seek 由 timeupdate 调（后台拖进度条时歌词也得跟着走）。
+function syncLyricIndex() {
+  if (lyricLyrics.kind !== "lrc" || !lyricRows.length) return;
+  const i = currentLyricIndex(audio.currentTime);
+  if (i !== lyricIdx) setLyricIndex(i);
+}
+
 function lyricTick() {
   lyricRaf = requestAnimationFrame(lyricTick);
   if (!audio || audio.paused || !st || st.mode !== "song") return;
-  if (lyricLyrics.kind !== "lrc") return;
-  const i = currentLyricIndex(audio.currentTime);
-  if (i !== lyricIdx) setLyricIndex(i);
+  syncLyricIndex();
 }
 
 function startLyricLoop() {
@@ -351,7 +364,8 @@ function onTimeUpdate() {
   if (!audio || !st || st.mode !== "song") return;
   updateBar();
   // 暂停态 seek 不会触发 lyricTick/sweepTick（两者都要求 !paused），
-  // 但 timeupdate 一定会来：在这里补一次，扫色才不会停在旧进度上。
+  // 但 timeupdate 一定会来：在这里补上，歌词焦点和扫色才跟得上后台拖动。
+  syncLyricIndex();
   applySweep();
 }
 

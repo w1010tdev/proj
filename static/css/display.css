@@ -179,7 +179,9 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  /* 单一位移过渡：下一句可随时打断，并从当前位置续接（密集切句不再硬跳） */
+  /* 位移时长由 JS 按距离自适应设置（scrollLyricTo），这里只给兜底值：
+     短句约 .46s、长句约 .74s，避免固定时长让长句仓促、短句拖沓。
+     下一句可随时打断，并从当前位置续接（密集切句不再硬跳）。 */
   transition: transform .58s var(--ease-out);
   will-change: transform;
   backface-visibility: hidden;
