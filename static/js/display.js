@@ -182,6 +182,44 @@ function tierClass(d) {
   return d === 0 ? "cur" : d === 1 ? "near" : d === 2 ? "far2" : d === 3 ? "far3" : "far4";
 }
 
+// 把一行拆成「逐字着色」用的片段：CJK 逐字、拉丁按词、空格单独保留。
+// 只在当前行需要时调用（其余行保持纯文本，DOM 更轻）。
+function splitForSweep(text) {
+  const out = [];
+  const re = /[A-Za-z0-9'’\-]+|\s+|[^A-Za-z0-9'’\-\s]/gu;
+  let m;
+  while ((m = re.exec(text))) out.push(m[0]);
+  return out.length ? out : [text];
+}
+
+// 当前行铺一层可扫过的着色层：底色用继承色，扫过部分用朱红。
+// 用 background-clip:text + 宽度百分比实现，文字本身保持同一份字形，
+// 不会出现「叠两层字」导致的字重/抗锯齿发虚。
+function prepareSweep(row) {
+  const main = row.querySelector(".lyric-main");
+  if (!main || main.dataset.sweepReady === "1") return;
+  main.dataset.sweepReady = "1";
+  const parts = splitForSweep(main.textContent || "");
+  main.textContent = "";
+  const total = parts.reduce((n, p) => n + p.length, 0) || 1;
+  let acc = 0;
+  for (const p of parts) {
+    const seg = el("span", "lyric-seg", p);
+    // 每段记录它在本行里的起止比例，着色层据此决定扫到哪
+    seg.style.setProperty("--seg-from", (acc / total).toFixed(4));
+    acc += p.length;
+    seg.style.setProperty("--seg-to", (acc / total).toFixed(4));
+    main.append(seg);
+  }
+}
+
+function clearSweep(row) {
+  const main = row.querySelector(".lyric-main");
+  if (!main || main.dataset.sweepReady !== "1") return;
+  delete main.dataset.sweepReady;
+  main.textContent = row.dataset.text || "";
+}
+
 function buildLyricTrack() {
   lyricTrack.textContent = "";
   lyricRows = [];
@@ -189,7 +227,9 @@ function buildLyricTrack() {
   for (const l of lyricLyrics.lines) {
     const row = el("div", "lyric-line");
     const body = el("div", "lyric-body");
-    body.append(el("span", "lyric-main", l.text || ""));
+    const main = el("span", "lyric-main", l.text || "");
+    row.dataset.text = l.text || "";
+    body.append(main);
     if (l.trans) body.append(el("span", "lyric-trans", l.trans));
     row.append(body);
     lyricTrack.append(row);
@@ -204,6 +244,7 @@ function sizeLyricRows() {
   if (!lyricRows.length) return;
   lyricTrack.classList.add("lyric-sizing");
   for (const row of lyricRows) {
+    clearSweep(row); // 按纯文本量高度：拆成片段后量出的行数可能与纯文本差一行
     row.className = "lyric-line cur";
     row.style.height = "";
   }
@@ -232,13 +273,41 @@ function scrollLyricTo(i, animate) {
 }
 
 function setLyricIndex(i, animate = true) {
-  if (i === lyricIdx || !lyricRows.length) return;
+  if (!lyricRows.length) return;
+  // 前奏/尾奏（i = -1）仍要把第 0 行当焦点：否则轨道把它居中却标成灰色 near 档，
+  // 看上去像「当前行不是当前行」。这里统一成「焦点行索引」，-1 折叠到 0。
+  const focus = i < 0 ? 0 : i;
+  if (i === lyricIdx) return;
   lyricIdx = i;
   lyricRows.forEach((row, k) => {
-    const cls = "lyric-line " + tierClass(Math.abs(k - i));
+    const cls = "lyric-line " + tierClass(Math.abs(k - focus));
     if (row.className !== cls) row.className = cls; // 档位没变的行不动，避免打断字号过渡
+    if (k === focus) prepareSweep(row);
+    else clearSweep(row);
   });
-  scrollLyricTo(i, animate);
+  scrollLyricTo(focus, animate);
+  applySweep(); // 切句/暂停态 seek 后立即反映进度，不等下一次 rAF
+}
+
+// 逐字着色：按「本句时长」把扫过进度从 0 推到 1。
+// 时长取下一句起点减本句起点（末句用 4s 兜底），扫动全程线性，
+// 所以跟手程度只取决于时间戳本身，不引入额外延迟。
+let sweepRaf = 0;
+function applySweep() {
+  if (lyricIdx < 0) return;
+  const row = lyricRows[lyricIdx];
+  if (!row) return;
+  const lines = lyricLyrics.lines;
+  const t0 = lines[lyricIdx].t;
+  const t1 = lyricIdx + 1 < lines.length ? lines[lyricIdx + 1].t : t0 + 4;
+  const span = Math.max(0.25, t1 - t0);
+  const p = Math.min(1, Math.max(0, (audio.currentTime - t0) / span));
+  row.style.setProperty("--sweep", p.toFixed(4));
+}
+function sweepTick() {
+  sweepRaf = requestAnimationFrame(sweepTick);
+  if (!audio || audio.paused) return;
+  applySweep();
 }
 
 function lyricTick() {
@@ -251,19 +320,23 @@ function lyricTick() {
 
 function startLyricLoop() {
   if (!lyricRaf) lyricRaf = requestAnimationFrame(lyricTick);
+  if (!sweepRaf) sweepRaf = requestAnimationFrame(sweepTick);
 }
 
 function stopLyricLoop() {
   cancelAnimationFrame(lyricRaf);
+  cancelAnimationFrame(sweepRaf);
   lyricRaf = 0;
+  sweepRaf = 0;
 }
 
 function renderLyricWindow() {
   // LRC：重建轨道并定位到当前行（无过渡，避免从上一首的位置滑过来）
   buildLyricTrack();
   if (lyricLyrics.kind !== "lrc" || !lyricRows.length) return;
-  const target = lyricIdx >= 0 ? lyricIdx : 0;
-  setLyricIndexInstant(target);
+  // 保持前奏/尾奏的 -1 语义：setLyricIndex 内部会折叠到第 0 行做焦点，
+  // 但 sweep 不该在还没到第一句时就开始计时
+  setLyricIndexInstant(lyricIdx);
 }
 
 function setLyricIndexInstant(i) {
@@ -277,6 +350,9 @@ function setLyricIndexInstant(i) {
 function onTimeUpdate() {
   if (!audio || !st || st.mode !== "song") return;
   updateBar();
+  // 暂停态 seek 不会触发 lyricTick/sweepTick（两者都要求 !paused），
+  // 但 timeupdate 一定会来：在这里补一次，扫色才不会停在旧进度上。
+  applySweep();
 }
 
 function updateBar() {

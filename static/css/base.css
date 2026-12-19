@@ -1,21 +1,24 @@
 /* 设计系统基础 */
 :root {
-  --bg: #FAF6EF;
-  --bg-soft: #F4EDE1;
+  --bg: #FAF5EC;
+  --bg-soft: #F3EBDD;
   --card: #FFFDF8;
-  --ink: #3A332C;
-  --ink-2: #8A7F72;
-  --ink-3: #6E6459; /* 深一档墨色：翻译行 */
-  --red: #C8402C;
-  --red-deep: #A93222;
-  --red-soft: #F6E3DC;
-  --gold: #C9A227;
-  --gold-deep: #A3841E; /* 深鎏金：米白底上对比更强 */
-  --gold-soft: #F3E8C8;
-  --line: #E8DFCE;
+  --ink: #342D26;
+  --ink-2: #867A6C;
+  --ink-3: #6A6055; /* 深一档墨色：翻译行 */
+  /* 朱红：比旧值略降一点明度、提一点饱和，米白底上更「正」，
+     大屏远看不再发灰发粉（截图对比：#C8402C 观感偏淡） */
+  --red: #C23A26;
+  --red-deep: #9E2B1B;
+  --red-soft: #F7E1D9;
+  /* 鎏金：往暖橙方向收一点，和朱红同色温，节日感更统一 */
+  --gold: #C99A1E;
+  --gold-deep: #9C7A14; /* 深鎏金：米白底上对比更强 */
+  --gold-soft: #F5E9C4;
+  --line: #E6DCC8;
   --ok: #3E7C4F;
   --radius-sm: 9px;
-  --shadow: 0 10px 30px rgba(74, 60, 40, .08);
+  --shadow: 0 10px 30px rgba(74, 60, 40, .09);
   --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
   --sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --ease: cubic-bezier(.22, .61, .36, 1);
