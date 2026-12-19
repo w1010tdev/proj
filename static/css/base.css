@@ -47,7 +47,7 @@ body {
 button { font-family: inherit; cursor: pointer; }
 input, textarea { font-family: inherit; }
 ul, ol { list-style: none; }
-::selection { background: rgba(200, 64, 44, .16); color: var(--ink); }
+::selection { background: rgba(194, 58, 38, .16); color: var(--ink); }
 
 .hidden { display: none !important; }
 
@@ -95,7 +95,7 @@ ul, ol { list-style: none; }
     box-shadow var(--dur-normal) var(--ease-soft),
     background-color var(--dur-fast) var(--ease-soft);
 }
-.input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 162, 39, .15); }
+.input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 154, 30, .16); }
 .input:focus-visible { outline: none; }
 textarea.input { resize: vertical; line-height: 1.7; }
 

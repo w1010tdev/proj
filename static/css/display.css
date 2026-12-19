@@ -118,7 +118,7 @@ body {
   inset: 7%;
   z-index: 0;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(201, 162, 39, .27), rgba(200, 64, 44, .11) 48%, transparent 72%);
+  background: radial-gradient(circle, rgba(201, 154, 30, .27), rgba(194, 58, 38, .11) 48%, transparent 72%);
   filter: blur(calc(var(--u) * 1.8));
   opacity: 0;
   transform: scale(.86);
@@ -168,7 +168,7 @@ body {
   max-width: calc(var(--u) * 50); /* min(62vw,960px) @1920 */
   position: relative;
   overflow: hidden; /* 轨道超出窗口的部分裁掉 */
-  background: radial-gradient(ellipse at center, rgba(200, 64, 44, .036), transparent 58%);
+  background: radial-gradient(ellipse at center, rgba(194, 58, 38, .036), transparent 58%);
   mask-image: linear-gradient(to bottom,
     transparent 0%, rgba(0, 0, 0, .5) 6%, #000 12%, #000 88%, rgba(0, 0, 0, .5) 94%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom,
@@ -261,7 +261,7 @@ body {
   opacity: 1;
   /* 强调不再用描边：描边会盖在 background-clip:text 的着色层上，
      让未唱部分也带红边。改由「满档缩放 + 逐字着色 + 投影」承担。 */
-  text-shadow: 0 10px 34px rgba(200, 64, 44, .13);
+  text-shadow: 0 10px 34px rgba(194, 58, 38, .13);
 }
 /* 当前行入场：从下方轻推上来并略微过冲，和轨道的弹性缩放叠成一次「托举」 */
 .lyric-line.cur .lyric-body {
@@ -463,7 +463,7 @@ body {
   min-width: calc(var(--u) * 11.5);
   padding: calc(var(--u) * .9) calc(var(--u) * 1.25) calc(var(--u) * .72);
   text-align: right;
-  border: 1px solid rgba(201, 162, 39, .32);
+  border: 1px solid rgba(201, 154, 30, .32);
   border-radius: calc(var(--u) * .72);
   background: rgba(255, 253, 248, .78);
   box-shadow: 0 12px 38px rgba(74, 60, 40, .1);
@@ -490,8 +490,8 @@ body {
 }
 .timer-overlay.paused { opacity: .72; }
 .timer-overlay.urgent {
-  border-color: rgba(200, 64, 44, .58);
-  box-shadow: 0 14px 48px rgba(200, 64, 44, .2);
+  border-color: rgba(194, 58, 38, .58);
+  box-shadow: 0 14px 48px rgba(194, 58, 38, .2);
   animation: timerPulse 1s ease-in-out infinite;
 }
 .timer-overlay.urgent .timer-label,
@@ -501,7 +501,7 @@ body {
   animation: timerEnded 1.25s var(--spring-soft) infinite alternate;
 }
 @keyframes timerPulse {
-  50% { transform: scale(1.025); box-shadow: 0 16px 56px rgba(200, 64, 44, .26); }
+  50% { transform: scale(1.025); box-shadow: 0 16px 56px rgba(194, 58, 38, .26); }
 }
 @keyframes timerEnded {
   from { transform: scale(1); }
@@ -686,8 +686,8 @@ body {
   animation: softRise .64s .18s var(--ease-out) both;
 }
 @keyframes cardFrameIn {
-  from { opacity: 0; transform: scale(.972); box-shadow: 0 0 0 rgba(201, 162, 39, 0); }
-  to { opacity: 1; transform: none; box-shadow: 0 16px 46px rgba(201, 162, 39, .08); }
+  from { opacity: 0; transform: scale(.972); box-shadow: 0 0 0 rgba(201, 154, 30, 0); }
+  to { opacity: 1; transform: none; box-shadow: 0 16px 46px rgba(201, 154, 30, .08); }
 }
 
 .tmpl-program .p-title {
@@ -745,7 +745,7 @@ body {
   width: calc(var(--u) * 54);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(243, 232, 200, .54), transparent 64%);
+  background: radial-gradient(circle, rgba(245, 233, 196, .54), transparent 64%);
   filter: blur(calc(var(--u) * 1.2));
   transform: translate(-50%, -50%);
   z-index: -1;
@@ -808,7 +808,7 @@ body {
   z-index: -1;
   border-radius: 50%;
   background:
-    radial-gradient(circle, rgba(243, 232, 200, .7), rgba(201, 162, 39, .09) 46%, transparent 68%);
+    radial-gradient(circle, rgba(245, 233, 196, .7), rgba(201, 154, 30, .09) 46%, transparent 68%);
   filter: blur(calc(var(--u) * .5));
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -850,15 +850,15 @@ body {
   width: min(72vw, calc(var(--u) * 54));
   margin-top: calc(var(--u) * 1.5);
   padding: calc(var(--u) * 1.25) calc(var(--u) * 2);
-  border: 1px solid rgba(201, 162, 39, .38);
+  border: 1px solid rgba(201, 154, 30, .38);
   border-radius: calc(var(--u) * .9);
   background: rgba(255, 253, 248, .64);
   box-shadow: 0 18px 56px rgba(74, 60, 40, .08);
   transition: border-color var(--dur-normal) var(--ease-soft), box-shadow var(--dur-normal) var(--ease-soft);
 }
 .lt-result.revealed {
-  border-color: rgba(200, 64, 44, .35);
-  box-shadow: 0 22px 64px rgba(200, 64, 44, .1);
+  border-color: rgba(194, 58, 38, .35);
+  box-shadow: 0 22px 64px rgba(194, 58, 38, .1);
 }
 .lt-label {
   color: var(--gold-deep);
@@ -878,7 +878,7 @@ body {
   white-space: nowrap;
 }
 .lt-result.waiting .lt-winner { opacity: .46; }
-.lt-result.revealed .lt-winner { color: var(--red); text-shadow: 0 14px 44px rgba(200, 64, 44, .15); }
+.lt-result.revealed .lt-winner { color: var(--red); text-shadow: 0 14px 44px rgba(194, 58, 38, .15); }
 .lt-winner.just-won { animation: lotteryReveal .68s var(--spring-soft) both; }
 @keyframes lotteryReveal {
   from { opacity: 0; transform: translateY(calc(var(--u) * .7)) scale(.92); }
@@ -903,7 +903,7 @@ body {
 }
 .lt-chip {
   padding: calc(var(--u) * .28) calc(var(--u) * .72);
-  border: 1px solid rgba(201, 162, 39, .3);
+  border: 1px solid rgba(201, 154, 30, .3);
   border-radius: 999px;
   color: var(--ink);
   background: rgba(255, 253, 248, .55);
@@ -914,7 +914,7 @@ body {
 .lt-chip.is-current {
   opacity: 1;
   color: var(--red-deep);
-  border-color: rgba(200, 64, 44, .46);
+  border-color: rgba(194, 58, 38, .46);
   background: var(--red-soft);
   text-decoration: none;
   font-weight: 600;
@@ -956,8 +956,8 @@ body {
   color: var(--red);
 }
 @keyframes ring {
-  0% { box-shadow: 0 0 0 0 rgba(201, 162, 39, .35); }
-  100% { box-shadow: 0 0 0 26px rgba(201, 162, 39, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(201, 154, 30, .35); }
+  100% { box-shadow: 0 0 0 26px rgba(201, 154, 30, 0); }
 }
 .unlock-text {
   margin-top: 26px;
