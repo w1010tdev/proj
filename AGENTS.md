@@ -50,6 +50,8 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 | `static/js/slide-thumbs.js` | 管理台静态缩略图，只读 `thumbnailKinds`，不执行模板 `build()` |
 | `static/vendor/fontawesome/` | 从 npmmirror 固定的 Font Awesome 6.7.2 CSS/字体 |
 | `agents/template-author/AGENTS.md` | 后续模板作者 Agent 的固定任务书与验收契约 |
+| `docs/agent-handoff.md` | Agent 交接文档：当前状态、新增模板完整步骤与契约、红线、验证清单、待办 |
+| `docs/deploy-and-usage.md` | 使用者文档：新环境部署、现场操作、添加页面、歌词格式、备份迁移 |
 
 ## Development Commands
 
@@ -100,7 +102,7 @@ python -m py_compile app.py state.py store.py
 - `static/js/slides/*.js` — 每个模板的独立 DOM 构建函数；`registry.js` 同时登记 `renderers` 与 `thumbnailKinds`。
 - `static/css/base.css` — 设计 token（米白 / 墨色 / 朱红 / 鎏金、字体、缓动、`--u`）。
 
-**设计 token**：`--bg:#FAF6EF`、`--ink:#3A332C`、`--red:#C8402C`、`--gold:#C9A227`、`--gold-deep:#A3841E`、`--gold-soft:#F3E8C8`；衬线 `--serif`、无衬线 `--sans`；`--ease`、`--ease-out`、`--spring-soft`。管理台中央舞台使用深墨背景，大屏视觉保持原有米白/朱红/鎏金体系。
+**设计 token**（以 `static/css/base.css` 为准）：`--bg:#FAF5EC`、`--bg-soft:#F3EBDD`、`--card:#FFFDF8`、`--ink:#342D26`、`--ink-2:#867A6C`、`--ink-3:#6A6055`、`--red:#C23A26`、`--red-deep:#9E2B1B`、`--red-soft:#F7E1D9`、`--gold:#C99A1E`、`--gold-deep:#9C7A14`、`--gold-soft:#F5E9C4`、`--line:#E6DCC8`；衬线 `--serif`、无衬线 `--sans`；`--ease`、`--ease-out`、`--ease-soft`、`--spring`、`--spring-soft`；响应式单位 `--u: min(1vw, 1.77778vh)`。管理台中央舞台使用深墨背景，大屏视觉保持米白/朱红/鎏金体系。
 
 ## Runtime/Tooling Preferences
 

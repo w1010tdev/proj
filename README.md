@@ -34,6 +34,17 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 首次启动自动创建 `data/`（默认七种版式 + 空库）与 `media/` 目录，无需手动准备。运行时内容变更即写盘，重启不丢失。
 
+> 换新机器部署、迁移旧内容、常见问题见 [`docs/deploy-and-usage.md`](docs/deploy-and-usage.md)。
+
+## 文档
+
+| 文档 | 读者 | 内容 |
+|---|---|---|
+| [`docs/deploy-and-usage.md`](docs/deploy-and-usage.md) | 使用者 | 新环境部署、现场操作、如何添加新页面、歌词格式、备份迁移、常见问题 |
+| [`docs/agent-handoff.md`](docs/agent-handoff.md) | AI Agent / 开发者 | 当前状态、新增模板的完整步骤与契约、红线、验证清单、已知坑、待办 |
+| [`AGENTS.md`](AGENTS.md) | AI Agent / 开发者 | 工程约定、架构与数据流、WS 协议、代码惯例、已知坑（权威来源） |
+| [`agents/template-author/AGENTS.md`](agents/template-author/AGENTS.md) | 模板作者 Agent | 只做模板时的固定任务书与验收契约 |
+
 ## 技术栈
 
 - 后端：Python 3.12 + FastAPI + uvicorn（无数据库，JSON 文件持久化）
@@ -56,6 +67,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 │   └── vendor/         # 本地 Font Awesome 资源
 ├── agents/
 │   └── template-author/AGENTS.md  # 模板作者 Agent 任务书
+├── docs/
+│   ├── deploy-and-usage.md        # 部署与使用（给使用者）
+│   └── agent-handoff.md           # 交接文档（给 Agent / 开发者）
 ├── data/               # 运行时数据（启动自动生成，不提交）
 └── media/              # 上传的音频/封面/歌词（不提交）
 ```
@@ -63,7 +77,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ## 数据说明
 
 - `data/slides.json`、`data/songs.json`、`data/templates.json`、`data/playlist.json` 与 `media/` 均为运行时数据，已在 `.gitignore` 中排除；克隆后首次启动自动重建空库
-- 版式模板在 `store.py` 的 `DEFAULT_TEMPLATES` 中定义，启动时增量合并进 `templates.json`；新增模板步骤见 `agents/template-author/AGENTS.md`
+- 版式模板在 `store.py` 的 `DEFAULT_TEMPLATES` 中定义，启动时增量合并进 `templates.json`；新增模板步骤见 `docs/agent-handoff.md` §2 与 `agents/template-author/AGENTS.md`
 - 播放列表 v3 只保存顺序与引用：`{id,type:"song"|"slide",refId}`。播放、切歌和推进均不自动发生
 - 管理台的 `selectedItemId` 仅保存在当前页面；实际上屏项以服务端 `playlist.activeId` 为准
 
