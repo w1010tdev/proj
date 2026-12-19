@@ -801,6 +801,7 @@ function renderSongInspector(box, item, song) {
 
 function updateSlideName(slide, value) {
   slide.name = value;
+  markLocalEdit(slide.id);
   const item = playlist.items.find((candidate) => candidate.type === "slide" && candidate.refId === slide.id);
   if (item) {
     updateRowsForSlide(slide.id);
@@ -812,7 +813,28 @@ function updateSlideName(slide, value) {
 
 const slotCommitTimers = new Map();
 
+// 本地有尚未被服务端确认的编辑。编辑「已上屏」的页面时，progress/timer 等广播会带着
+// 防抖之前的旧快照回来；syncSlideFromState 若照单全收，debounce 到期就会把旧内容提交上去——
+// 输入框显示新值、磁盘和大屏却还是旧值，看起来像"打进去的字丢了"。
+const localEdits = new Map();
+const LOCAL_EDIT_GRACE_MS = 1500;
+
+function markLocalEdit(slideId) {
+  localEdits.set(slideId, Date.now());
+}
+
+function hasPendingEdit(slideId) {
+  const at = localEdits.get(slideId);
+  if (!at) return false;
+  if (Date.now() - at > LOCAL_EDIT_GRACE_MS) {
+    localEdits.delete(slideId); // 保险阀：迟迟没有回显就别永久挡住远程更新
+    return false;
+  }
+  return true;
+}
+
 function updateSlideSlots(slide, { immediate = false } = {}) {
+  markLocalEdit(slide.id);
   sendPreview();
   updateRowsForSlide(slide.id);
   clearTimeout(slotCommitTimers.get(slide.id));
@@ -1769,10 +1791,18 @@ function syncSlideFromState(state) {
   if (!state?.slide) return;
   const local = slides.find((slide) => slide.id === state.slide.id);
   if (!local) return;
-  local.name = state.slide.name;
-  if (JSON.stringify(local.slots) !== JSON.stringify(state.slide.slots)) {
-    local.slots = state.slide.slots;
+  const sameSlots = JSON.stringify(local.slots) === JSON.stringify(state.slide.slots);
+  const sameName = local.name === state.slide.name;
+  // 服务端已经追上本地编辑：解除保护，照常同步
+  if (sameSlots && sameName) localEdits.delete(local.id);
+  if (hasPendingEdit(local.id)) {
+    // 这份快照是防抖之前的旧值，不能覆盖本地输入（否则 debounce 到期会把旧内容提交上去）。
+    // 只同步与文本无关的独立属性：高亮是即时发送的，不存在"未提交"状态。
+    local.highlight = state.slide.highlight;
+    return;
   }
+  local.name = state.slide.name;
+  if (!sameSlots) local.slots = state.slide.slots;
   local.highlight = state.slide.highlight;
   updateRowsForSlide(local.id);
   if (selectedItem()?.refId === local.id) {
