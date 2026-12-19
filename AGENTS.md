@@ -80,6 +80,7 @@ python -m py_compile app.py state.py store.py
 - **拖拽排序**：`dragover`/`drop` 只绑在 `#playlist-list` 容器上一次（`bindPlaylistDrag`），行会被整体重建、容器常在；落点用 `dropTargetAt(clientY)` 按行中线换算成插入位，行间 17px 的「+」间隙与列表末尾空白都算有效落点。落点等于原位（`from` / `from+1`）时不画金线，避免"显示了却插不进去"。
 - **节目高亮**：高亮是幻灯片**自身属性**（与 `name`、`slots` 同级，存 `slides.json` 的 `highlight`），**任何时刻都能改**，不只上屏时。消息带 `slideId`，服务端先写盘；只有当 `st.mode === "slide"` 且 `st.slide.id === slide.id`（即该页此刻真在屏上）才额外改运行时状态并广播。管理台不按 `activeId` 判断，同一页被引用两次也算上屏；未上屏时行照常可点、`current` 照常显示这页自己的值、预览也照此渲染，标题说明写「上屏时按此高亮播放」。节目列表被删短时服务端把越界下标收回。`setSlideHighlight()` 先改本地再发 `slide.highlight`，预览/缩略图无需等回显。
 - **编辑防抖**：页面名 220ms 合并；槽位提交按 slide id 保存单个计时器，避免每次输入创建新 debounce。编辑器不随每次 state 重建，防止焦点丢失。
+- **编辑脏标记**（`localEdits` / `markLocalEdit` / `hasPendingEdit`）：编辑**已上屏**的页面时，大屏每 500ms 回传的 progress 会让管理台收到全量 state，`syncSlideFromState` 若照单全收就会用旧快照覆盖本地输入；而 `updateSlideSlots` 的 debounce 回调读的是 `slide.slots` **引用**，一旦在窗口内被覆盖，到期就会把旧内容提交上去（输入框显示新值、磁盘和大屏却是旧值）。因此本地编辑时打脏标记，`syncSlideFromState` 在服务端追上本地之前（slots 与 name 都一致即视为追上）不覆盖文本字段，只同步独立的高亮属性；1.5s 保险阀防止永久挡住远程更新。**改这段逻辑前先跑 `.workbuddy/probes/edit_race.py` 与 `dirty_guard.py`**。
 - **滑块**：`bindSlider(root,{onInput,onChange})` 使用 pointer events；拖动只改本地视觉，松手才发 WS，支持方向键。
 - **错误处理**：非关键 `try/catch` 静默；上传/插入错误显示在插入弹窗；移出播放列表走 `uiDialog` 确认。
 - **大屏 diff**：`buildSlide` 全量重建，`patchSlide` 增量更新；program 模板用标题 + 节目列表 key 决定是否重建；其余模板按 slot key 改 `textContent`；高亮只动 `.current/.dim`。
