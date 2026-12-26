@@ -197,8 +197,11 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(var(--u) * .15); /* 原文与翻译之间 */
-  padding-block: calc(var(--u) * .3);
+  gap: calc(var(--u) * .15); /* 原文与翻译之间：组内要紧 */
+  /* 行盒上下内边距是「组间距离」的主要来源：组内约 10px、组间约 40px，
+     「原文 + 翻译」才读得出是一个整体。内边距对所有档位一致，
+     行盒高度又由 JS 按当前档锁定，所以切句时不会跳动。 */
+  padding-block: calc(var(--u) * .5);
   /* 行盒高度固定（64px @1920）：字号变化不改变布局高度，见上方说明 */
   line-height: calc(var(--u) * 3.3333);
   min-height: calc(var(--u) * 3.3333);
@@ -281,17 +284,16 @@ body {
   transition: none !important;
   animation: none !important;
 }
-/* 翻译行：只跟着「当前行」显形。
-   旧版每一档都带翻译，屏幕上同时堆出 7~8 行小字：当前行的翻译（34px）比下一句歌词
-   （30px）还大，层级倒挂；上下行的翻译又和各自的原文挤在一起，分不清谁属于谁。
-   现在：翻译小一档（28px）、深鎏金、紧贴当前行原文；其余档位淡出——只改 opacity，
-   排版高度不变，所以切句时各行原文的位置不会跳动。 */
+/* 翻译行：每一行都显示，但永远是「原文的附属」——
+   字号只有原文的一半（26px vs 52px，比下一句歌词的 30px 还小一档），紧贴原文；
+   组间距离由行盒内边距拉开（见 `.lyric-line`），所以「原文 + 翻译」成对可读。
+   旧版 34px 时翻译和下一句歌词几乎一样大，满屏 7~8 行分不清谁属于谁。 */
 .lyric-line .lyric-trans {
   color: var(--ink-3);
-  font-size: calc(var(--u) * 1.4583); /* 28px @1920：比相邻歌词行（30px）小一档 */
-  line-height: calc(var(--u) * 1.5625); /* 30px */
+  font-size: calc(var(--u) * 1.3542); /* 26px @1920：原文 52px 的一半 */
+  line-height: calc(var(--u) * 1.4583); /* 28px */
   letter-spacing: .03em;
-  opacity: 0;
+  opacity: .78;
   transition: opacity .42s var(--ease-soft), color .42s var(--ease-soft);
   /* text-stroke 与 text-fill 都是继承属性，翻译行必须各自归零，
      否则会被 cur 行的着色层设置污染（透明填充会让翻译整行消失） */

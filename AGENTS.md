@@ -98,7 +98,7 @@ python -m py_compile app.py state.py store.py
 - **歌词**：全部歌词行常驻一条 `.lyric-track`，每行按最大字号预排版，仅用 `transform: scale()` 换档，避免换行跳动；窗口缩放先无过渡重排再定位。
 - **歌词解析分层**：`lyrics.js`（大屏渲染用，会丢原始行）与 `lyrics-edit.js`（工作台编辑用，保留原始行）都是**纯函数模块**，`display.js` / `lyrics-tool.js` 只管 DOM 与请求。改解析规则要同时看这两处，并跑 `.workbuddy/probes/lyrics_unit.mjs` 与 `lyrics_edit_unit.mjs`（Node 直接 import，不需要起服务）。
 - **YRC 逐词**：行格式 `[起点ms,时长ms]词(偏移ms,时长ms)…`；词时间都落在行时长内按相对偏移，否则（且都不早于行起点）按 QRC 的绝对毫秒。翻译写成紧随其后的 `[mm:ss.xx]译文` 行，解析时按起点（±120ms、文本不同）挂回逐词行；LRC 仍是行内 `（翻译：…）`。逐词行原文与词时间绑定，工作台里只读。
-- **翻译行只在当前行显形**：`.lyric-trans` 默认 `opacity: 0`，只有 `.lyric-line.cur` 给 `.95`；字号 28px（比相邻歌词行 30px 小一档）。只用 opacity、不动排版高度，所以切句时各行原文不跳动。别改回「每档都显示翻译」。
+- **翻译行是原文的附属**：每一行都显示翻译，字号是原文的一半（26px vs 52px），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开（组内约 10px、组间约 40px）。行盒高度由 JS 锁定、内边距全档一致，切句不跳动。别把翻译调回 34px。
 - **code 槽位**：`slots[].type === "code"` 时管理台给等宽、不换行的文本框并提供「从 .html 文件导入」；其余类型仍是 `text` / `textarea` / `list`。
 - **自定义 HTML 模板**：必须自带 `patch()`（通用路径会把槽位当纯文本写进 `textContent`），iframe 用 `sandbox="allow-scripts"`（不给同源权限，页面脚本碰不到宿主与接口，也用不了 `localStorage`），并返回 `destroy()` 清空 `srcdoc` 让页面里的定时器/音频停掉。
 - **模板清理**：模板 `build()` 如需定时器，返回 `{root,els,destroy}`；`templates.js` 的 `cleanupTemplate()` 调用当前 `destroy`。不要让 clock 这类模板自己维护全局计时器。
@@ -139,7 +139,7 @@ python -m py_compile app.py state.py store.py
   - 素材操作：复制后副本紧跟当前页并自动选中；删除上屏中的页面会退回待命屏、背景音乐保持 `paused`、管理台列表同步刷新；删除曲库歌曲会清空槽位。
   - 拖拽：行间「+」间隙、末尾空白都能落位；拖到原位不出现金线、松手顺序不变。
   - 节目高亮：未上屏时也能选并保存（页面属性，不是运行时开关）；选完再双击上屏，大屏直接用该高亮，不需要上屏后再点一次；上屏中切换仍实时生效；节目删短后越界下标自动收回。
-  - 歌词翻译行：当前行可见、其余档位隐藏；翻译字号小于下一句歌词；翻译与原文的间隔小于与下一句的间隔（`.workbuddy/probes/trans_layout.py`，隔离副本 + 8010 端口，不碰正在跑的服务）。
+  - 歌词翻译行：每一行都显示翻译；翻译字号小于下一句歌词；翻译与原文的间隔小于与下一句的间隔（`.workbuddy/probes/trans_layout.py`，隔离副本 + 8010 端口，不碰正在跑的服务）。
   - 1920×1080、1366×768（必要时 1024 宽）无横向溢出。
 - **已知坑**：
   - `GET /api/slides/{sid}` 不存在（405）；单条读取用列表 + find（歌曲有 GET-by-id）。
