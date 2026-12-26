@@ -19,7 +19,7 @@ MEDIA_DIR = MEDIA_ROOT / "songs"
 COVER_DIR = MEDIA_ROOT / "covers"
 LRC_DIR = MEDIA_ROOT / "lrcs"
 
-ALLOWED_AUDIO = {".mp3", ".m4a", ".aac", ".ogg", ".wav"}
+ALLOWED_AUDIO = {".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac"}
 ALLOWED_COVER = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 # .lrc = 逐行时间；.yrc = 逐词时间（网易云 YRC / QQ QRC）。解析在 static/js/lyrics.js。
 ALLOWED_LRC = {".lrc", ".yrc"}

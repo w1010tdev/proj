@@ -1702,7 +1702,7 @@ function fileField(id, label, accept) {
 
 function renderSongUpload(body) {
   const form = el("div", "upload-form");
-  const audio = fileField("insert-audio", "音频文件（必填）", ".mp3,.m4a,.aac,.ogg,.wav");
+  const audio = fileField("insert-audio", "音频文件（必填）", ".mp3,.m4a,.aac,.ogg,.wav,.flac");
   audio.classList.add("wide");
   form.append(audio);
 

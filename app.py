@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,6 +23,10 @@ logging.basicConfig(level=logging.INFO,
 log = logging.getLogger("party")
 
 STATIC = Path(__file__).resolve().parent / "static"
+
+# .flac 在部分 Windows 上没有注册表 MIME 映射（会退化成 application/octet-stream），
+# 显式登记，保证大屏 <audio> 拿到 audio/flac。
+mimetypes.add_type("audio/flac", ".flac")
 
 
 @asynccontextmanager
