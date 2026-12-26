@@ -271,7 +271,7 @@ $PY .workbuddy/probes/trans_layout.py after   # 量几何 + 断言 + 截图（�
 - **编辑已上屏页面被回弹**：`localEdits` / `markLocalEdit` / `hasPendingEdit` 脏标记机制（`admin.js`）。原理：编辑已上屏页面时，大屏每 500ms 回传 progress 会让管理台收到全量 state，`syncSlideFromState` 若照单全收会用旧快照覆盖本地输入；`updateSlideSlots` 的 debounce 回调读的是 `slide.slots` **引用**，窗口内被覆盖就会把旧内容提交上去。服务端追上本地前不覆盖文本字段，只同步独立的高亮属性，1.5s 保险阀防永久阻塞。
 - **歌词**：前奏期 `lyricIdx = -1` 时第 0 行不能被标成 `near`；逐字扫色用 `background-clip:text` + `--sweep` / `--seg-from` / `--seg-to`，不要叠两层文字、不要加 `-webkit-text-stroke`；`reason="seek"` 刻意瞬时落位。
 - **歌词解析分两层**：`lyrics.js`（大屏渲染，丢原始行）和 `lyrics-edit.js`（工作台编辑，保留原始行）都是纯函数。改其中一层要确认另一层仍能读回对方写出的内容（`lyrics_edit_unit.mjs` 做的就是这件事）。
-- **翻译行是「原文的附属」**：每一行都显示翻译，字号是原文的一半（26px vs 52px，比下一句歌词的 30px 还小一档），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开——组内约 10px、组间约 40px。行盒高度由 JS 按当前档锁定、内边距对所有档位一致，所以切句时各行原文不会跳动。**别把翻译调回 34px**，也别把字色调浅（大屏有游走光斑）：当前深墨 #3B3229 / 当前行深鎏金 #6E4F08，不加底色块。
+- **翻译行是「原文的附属」**：每一行都显示翻译，字号 30px（原文 52px 的约六成；26px 时用户嫌小，34px 时又和下一句歌词一样大），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开——组内约 10px、组间约 40px。行盒高度由 JS 按当前档锁定、内边距对所有档位一致，所以切句时各行原文不会跳动。**别把翻译调回 34px**，也别把字色调浅（大屏有游走光斑）：当前深墨 #3B3229 / 当前行深鎏金 #6E4F08，不加底色块。
 - **逐词 LRC / QRC + 内联翻译**：网易云导出的 `.lrc` 常是 QRC（时间标记在词前 `(起点,时长,0)词`），行尾内联 `（翻译：…）`；`lyrics.js` 与 `lyrics-edit.js` 都要能解析并按原格式写回。
 - **自定义 HTML 页**：`slides/html.js` 必须自带 `patch()`；iframe 是 `sandbox="allow-scripts"`（无同源权限），`destroy()` 延后 400ms 清空 `srcdoc`，让旧根淡出动画走完再停掉页面脚本。
 

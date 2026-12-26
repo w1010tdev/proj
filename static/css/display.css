@@ -292,8 +292,8 @@ body {
   /* 大屏有游走的金色/朱红光斑，原来的浅墨 #6A6055 + .78 在光斑上会糊进背景；
      直接加深字色到深墨，不额外加底色块。 */
   color: #3B3229;
-  font-size: calc(var(--u) * 1.3542); /* 26px @1920：原文 52px 的一半 */
-  line-height: calc(var(--u) * 1.4583); /* 28px */
+  font-size: calc(var(--u) * 1.5625); /* 30px @1920：比上一版 26px 大，仍不压过当前行原文 52px */
+  line-height: calc(var(--u) * 1.6667); /* 32px */
   letter-spacing: .03em;
   opacity: .92;
   transition: opacity .42s var(--ease-soft), color .42s var(--ease-soft);
