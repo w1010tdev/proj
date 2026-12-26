@@ -7,6 +7,7 @@
 - **歌曲播放**：上传音频（mp3/m4a/aac/ogg/wav）、封面、歌词；大屏本地播放，进度/音量由管理台控制，自动滚动歌词（英文 + 中文翻译）
 - **逐词歌词（YRC）**：支持 `[起点ms,时长ms]词(偏移ms,时长ms)…` 的逐词时间（网易云 YRC，QQ 的 QRC 绝对毫秒也识别），扫色按每个词的真实起止推进，词间空档停住不硬推
 - **歌词翻译工作台**：独立页面 `/lyrics`，逐行填翻译、自动套好格式写回服务器；正在播这首歌的大屏立刻重排。GBK 歌词会自动转成 UTF-8
+- **翻译显示策略**：只在**当前行**显示翻译（原文下方一行深鎏金小字），上下行不显示，避免满屏小字分不清归属
 - **幻灯片**：八种模板——主题欢迎、致辞寄语、金句引用、节日贺卡、节目单、整屏时钟、随机抽人、自定义 HTML
 - **自定义 HTML 页**：整页 HTML 源码在沙盒 iframe 里渲染（脚本可用，但碰不到本系统页面与接口），可从 `.html` 文件导入；适合现场临时「vibe coding」一页
 - **实时同步**：管理台所有操作通过 WebSocket 即时广播到大屏；无后台轮询
@@ -75,6 +76,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ├── docs/
 │   ├── deploy-and-usage.md        # 部署与使用（给使用者）
 │   └── agent-handoff.md           # 交接文档（给 Agent / 开发者）
+├── samples/lyrics/     # 带翻译的示例歌词（逐行 .lrc / 逐词 .yrc）
 ├── data/               # 运行时数据（启动自动生成，不提交）
 └── media/              # 上传的音频/封面/歌词（不提交）
 ```
@@ -84,6 +86,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 - `data/slides.json`、`data/songs.json`、`data/templates.json`、`data/playlist.json` 与 `media/` 均为运行时数据，已在 `.gitignore` 中排除；克隆后首次启动自动重建空库
 - 版式模板在 `store.py` 的 `DEFAULT_TEMPLATES` 中定义，启动时增量合并进 `templates.json`；新增模板步骤见 `docs/agent-handoff.md` §2 与 `agents/template-author/AGENTS.md`
 - 歌词文件在 `media/lrcs/`，扩展名 `.lrc`（逐行）或 `.yrc`（逐词）；解析按内容判断，扩展名只是文件名
+- `samples/lyrics/` 自带两份带翻译的示例歌词，可直接上传或粘贴进 `/lyrics` 工作台试效果
 - 播放列表 v3 只保存顺序与引用：`{id,type:"song"|"slide",refId}`。播放、切歌和推进均不自动发生
 - 管理台的 `selectedItemId` 仅保存在当前页面；实际上屏项以服务端 `playlist.activeId` 为准
 

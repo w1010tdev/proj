@@ -240,6 +240,14 @@ node .workbuddy/probes/lyrics_unit.mjs        # LRC / YRC / QRC 解析 + 扫色 
 node .workbuddy/probes/lyrics_edit_unit.mjs  # 工作台：解析 → 改翻译 → 写回 → 大屏仍能读
 ```
 
+### 歌词版式回归（隔离副本，不碰正在跑的服务）
+
+```bash
+$PY .workbuddy/probes/trans_layout.py after   # 量几何 + 断言 + 截图（标签写进文件名）
+```
+
+它把代码拷到临时目录、在 **8010** 端口起一份独立服务，上传「用户真实 LRC + 两份示例歌词」后逐个上屏、seek、量几何并截图；全程只读真实仓库的 `data/` 与 `media/`，也不会打断你正在用的 8000 端口那份服务。断言覆盖：非当前行翻译隐藏、当前行翻译可见、翻译字号小于下一句歌词、翻译与原文的间隔小于与下一句的间隔。
+
 ### 浏览器至少覆盖
 
 1. 任意插入点都能打开同一插入流程；插入后自动选中但**不上屏**；移除后顺序恢复。
@@ -260,6 +268,7 @@ node .workbuddy/probes/lyrics_edit_unit.mjs  # 工作台：解析 → 改翻译 
 - **编辑已上屏页面被回弹**：`localEdits` / `markLocalEdit` / `hasPendingEdit` 脏标记机制（`admin.js`）。原理：编辑已上屏页面时，大屏每 500ms 回传 progress 会让管理台收到全量 state，`syncSlideFromState` 若照单全收会用旧快照覆盖本地输入；`updateSlideSlots` 的 debounce 回调读的是 `slide.slots` **引用**，窗口内被覆盖就会把旧内容提交上去。服务端追上本地前不覆盖文本字段，只同步独立的高亮属性，1.5s 保险阀防永久阻塞。
 - **歌词**：前奏期 `lyricIdx = -1` 时第 0 行不能被标成 `near`；逐字扫色用 `background-clip:text` + `--sweep` / `--seg-from` / `--seg-to`，不要叠两层文字、不要加 `-webkit-text-stroke`；`reason="seek"` 刻意瞬时落位。
 - **歌词解析分两层**：`lyrics.js`（大屏渲染，丢原始行）和 `lyrics-edit.js`（工作台编辑，保留原始行）都是纯函数。改其中一层要确认另一层仍能读回对方写出的内容（`lyrics_edit_unit.mjs` 做的就是这件事）。
+- **翻译只在当前行显形**：`.lyric-trans` 默认 `opacity: 0`，只有 `.lyric-line.cur` 给 `.95`；字号 28px（比相邻歌词行 30px 小一档）。只用 opacity 控制、不动排版高度，所以切句时各行原文不会跳动。**别改回「每档都显示翻译」**——那会让屏幕同时堆 7~8 行小字、层级倒挂（翻译比下一句歌词还大）。
 - **自定义 HTML 页**：`slides/html.js` 必须自带 `patch()`；iframe 是 `sandbox="allow-scripts"`（无同源权限），`destroy()` 延后 400ms 清空 `srcdoc`，让旧根淡出动画走完再停掉页面脚本。
 
 ---

@@ -281,12 +281,18 @@ body {
   transition: none !important;
   animation: none !important;
 }
-/* 翻译行：随所在行档位缩放（激活行 > 未激活行），激活行深鎏金、未激活深墨色 */
+/* 翻译行：只跟着「当前行」显形。
+   旧版每一档都带翻译，屏幕上同时堆出 7~8 行小字：当前行的翻译（34px）比下一句歌词
+   （30px）还大，层级倒挂；上下行的翻译又和各自的原文挤在一起，分不清谁属于谁。
+   现在：翻译小一档（28px）、深鎏金、紧贴当前行原文；其余档位淡出——只改 opacity，
+   排版高度不变，所以切句时各行原文的位置不会跳动。 */
 .lyric-line .lyric-trans {
   color: var(--ink-3);
-  font-size: calc(var(--u) * 1.7708); /* 基准 34px，跟随外层档位等比缩放 */
-  line-height: calc(var(--u) * 1.9); /* 36px */
-  opacity: .92;
+  font-size: calc(var(--u) * 1.4583); /* 28px @1920：比相邻歌词行（30px）小一档 */
+  line-height: calc(var(--u) * 1.5625); /* 30px */
+  letter-spacing: .03em;
+  opacity: 0;
+  transition: opacity .42s var(--ease-soft), color .42s var(--ease-soft);
   /* text-stroke 与 text-fill 都是继承属性，翻译行必须各自归零，
      否则会被 cur 行的着色层设置污染（透明填充会让翻译整行消失） */
   -webkit-text-stroke-width: 0;
