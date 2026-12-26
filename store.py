@@ -21,7 +21,28 @@ LRC_DIR = MEDIA_ROOT / "lrcs"
 
 ALLOWED_AUDIO = {".mp3", ".m4a", ".aac", ".ogg", ".wav"}
 ALLOWED_COVER = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-ALLOWED_LRC = {".lrc"}
+# .lrc = 逐行时间；.yrc = 逐词时间（网易云 YRC / QQ QRC）。解析在 static/js/lyrics.js。
+ALLOWED_LRC = {".lrc", ".yrc"}
+LYRIC_HINT = "歌词仅支持 .lrc / .yrc 文件"
+
+# 「自定义 HTML」页的出厂内容：一段能直接跑通的最小示例，方便照着改。
+DEFAULT_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; height: 100vh; display: grid; place-items: center;
+         background: #FAF5EC; color: #342D26;
+         font-family: "Songti SC", "STSong", "SimSun", serif; }
+  h1 { margin: 0; font-size: 11vh; letter-spacing: .08em; color: #C23A26; }
+  p { margin: 2vh 0 0; font-size: 3vh; letter-spacing: .3em; color: #867A6C; }
+</style>
+</head>
+<body>
+  <h1>自定义页面</h1>
+  <p>把这里换成你自己的 HTML</p>
+</body>
+</html>"""
 
 DEFAULT_TEMPLATES = [
     {"id": "welcome", "name": "主题欢迎", "desc": "大标题 + 副标题 + 日期班级", "slots": [
@@ -56,7 +77,12 @@ DEFAULT_TEMPLATES = [
         {"key": "winner", "label": "当前结果", "type": "text", "default": "", "editor": "hidden"},
         {"key": "drawn", "label": "已抽名单", "type": "list", "default": [], "editor": "hidden"},
     ]},
-]
+    # type=code：管理台给等宽代码框，并可从 .html 文件导入
+    {"id": "html", "name": "自定义 HTML", "desc": "整页 HTML 源码，在沙盒 iframe 里渲染，可写任意排版与动效",
+     "slots": [
+        {"key": "html", "label": "HTML 源码", "type": "code", "default": DEFAULT_HTML},
+    ]},
+]  # 内置版式以代码为准，启动时增量合并进 templates.json
 
 
 def _load(path: Path, default):
@@ -208,8 +234,8 @@ class Store:
         if lyric and lyric.filename:
             lrc_ext = Path(lyric.filename).suffix.lower()
             if lrc_ext not in ALLOWED_LRC:
-                raise ValueError("歌词仅支持 .lrc 文件")
-            lyric_name = f"{sid}.lrc"
+                raise ValueError(LYRIC_HINT)
+            lyric_name = f"{sid}{lrc_ext}"  # 保留扩展名：大屏据此知道是逐行还是逐词
             with (LRC_DIR / lyric_name).open("wb") as f:
                 while chunk := await lyric.read(1024 * 1024):
                     f.write(chunk)
@@ -226,13 +252,47 @@ class Store:
         if not s:
             return None
         if not lyric.filename:
-            raise ValueError("请选择 .lrc 歌词文件")
-        if Path(lyric.filename).suffix.lower() not in ALLOWED_LRC:
-            raise ValueError("歌词仅支持 .lrc 文件")
-        name = f"{s['id']}.lrc"
+            raise ValueError("请选择 .lrc / .yrc 歌词文件")
+        ext = Path(lyric.filename).suffix.lower()
+        if ext not in ALLOWED_LRC:
+            raise ValueError(LYRIC_HINT)
+        name = f"{s['id']}{ext}"
         with (LRC_DIR / name).open("wb") as f:
             while chunk := lyric.file.read(1024 * 1024):
                 f.write(chunk)
+        old = s.get("lyrics_file")
+        if old and old != name:  # 换格式（lrc ↔ yrc）时清掉旧文件，避免留孤儿
+            try:
+                (LRC_DIR / old).unlink(missing_ok=True)
+            except OSError:
+                pass
+        s["lyrics_file"] = name
+        self._save_songs()
+        return s
+
+    def set_song_lyrics_text(self, sid: str, text: str,
+                             ext: Optional[str] = None) -> Optional[dict]:
+        """直接用文本覆盖歌词文件（UTF-8 原子写）。ext 省略时沿用现有歌词的格式。"""
+        s = self.get_song(sid)
+        if not s:
+            return None
+        current = Path(s.get("lyrics_file") or "").suffix.lower()
+        want = (ext or "").strip().lower() or current or ".lrc"
+        if not want.startswith("."):
+            want = "." + want
+        if want not in ALLOWED_LRC:
+            raise ValueError(LYRIC_HINT)
+        name = f"{s['id']}{want}"
+        path = LRC_DIR / name
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text, "utf-8")
+        os.replace(tmp, path)
+        old = s.get("lyrics_file")
+        if old and old != name:  # 换格式（lrc ↔ yrc）时清掉旧文件
+            try:
+                (LRC_DIR / old).unlink(missing_ok=True)
+            except OSError:
+                pass
         s["lyrics_file"] = name
         self._save_songs()
         return s

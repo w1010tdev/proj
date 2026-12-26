@@ -7,7 +7,7 @@
 
 ## 0. 当前状态
 
-- `main` 与 `origin/main` 同步，HEAD `907059c`（歌词滚动时长自适应 + 暂停态 seek 跟随）。
+- `main` 与 `origin/main` 同步（最新提交见 `git log`）。最近一批改动：倒计时进度条、YRC 逐词歌词、自定义 HTML 模板、`/lyrics` 歌词翻译工作台。
 - v3 形态：单页导播工作台（左列表 / 中预览 / 右编辑 / 底部现场控制）+ 手动导播 + 画面与音频解耦。
 - 运行时状态不持久化；内容写盘 `data/*.json`，媒体落盘 `media/`（两者都 gitignore）。
 - **没有测试框架、没有 lint、没有构建**。验证 = 语法检查 + 起服务 + 浏览器实测。
@@ -29,6 +29,10 @@ node --check static/js/display.js
 node --check static/js/templates.js
 node --check static/js/slide-thumbs.js
 node --check static/js/slides/registry.js
+node --check static/js/slides/html.js
+node --check static/js/lyrics.js
+node --check static/js/lyrics-edit.js
+node --check static/js/lyrics-tool.js
 $PY -m py_compile app.py state.py store.py
 ```
 
@@ -42,7 +46,8 @@ $PY -m py_compile app.py state.py store.py
 | 需求 | 做法 | 改代码 |
 |---|---|---|
 | 多一张内容页（欢迎页、致辞、节目单…） | 管理台插入点 → 幻灯片 → 按模板新建 / 已有页面 | 否 |
-| 现有七种版式不够用，要新的**页面类型** | 新增模板（见 §2） | 是 |
+| 现有版式不够用，要新的**页面类型** | 新增模板（见 §2） | 是 |
+| 临时要一页完全自定义的页面（自己写 HTML） | 用内置的 **自定义 HTML** 模板，右侧贴源码或导入 `.html` | 否 |
 
 只有第二种需要动代码。**不要为了加一张内容页去改模板或后端。**
 
@@ -73,7 +78,7 @@ $PY -m py_compile app.py state.py store.py
 ```
 
 - `id`：小写英文 + 连字符，**必须与模块文件名、注册表键一致**。
-- `slots[].type` 只支持 `text` / `textarea` / `list`（管理台表单就是按这三类生成的）。
+- `slots[].type` 支持 `text` / `textarea` / `list` / `code`（管理台表单按这四类生成；`code` = 等宽不换行代码框 + 「从 .html 文件导入」，目前只有 `html` 模板用）。
 - `slots[].editor: "hidden"`：该槽位不在右侧表单里出现（`lottery` 的 `winner` / `drawn` 就靠这个，由专用控件维护）。
 - 每个槽位都要有 `label` 和合理 `default`，新建后立刻能预览。
 - **给已有模板加槽位时**：老页面没有这个 key，渲染器必须写 `slots.x ?? ""`，否则上屏会显示 `undefined`。
@@ -118,13 +123,14 @@ for (const [k, v] of Object.entries(s.slide.slots)) {
 所以：
 
 - 列表 / 复合模板 → 提供 `patch(slide, els)`（参考 `slides/lottery.js`），**或**不要用 slot key 在 `els` 里暴露数组节点。
+- **槽位内容不是纯文本**（如 `html` 模板的整页源码）也必须自带 `patch()`：通用路径会 `textContent = 文本`，把源码当字面量显示出来。
 - `program` 模板在 `patchSlide()` 里被单独特判（标题 + 节目列表 key 变了就整页重建），`els.rows` 是高亮依赖的字段，别改这个约定。
 
 ### 2.5 缩略图
 
 管理台左侧缩略图**不能**调模板 `build()`、不能建 iframe、不能起定时器，只读 `registry.js` 的 `thumbnailKinds`：
 
-`title` / `title-body` / `quote` / `card` / `program` / `clock` / `lottery`
+`title` / `title-body` / `quote` / `card` / `program` / `clock` / `lottery` / `html`（`html` 只画一个 `</>` 骨架，绝不执行源码）
 
 优先复用。`slide-thumbs.js` 对未知 kind 会 fallback 到 `title` 形态（读 `title` / `subtitle` / `date`），所以新模板不登记也不会崩，只是缩略图不像。确实需要新形态才扩展 `slide-thumbs.js` + `admin.css`，且必须保持纯静态 DOM、无外链图片、兼容 `content-visibility`。
 
@@ -181,7 +187,10 @@ PUT    /api/slides/{id}                  改 name / slots（仅上屏时广播�
 POST   /api/slides/{id}/duplicate        复制页面
 DELETE /api/slides/{id} | /api/songs/{id} 连带移除播放列表引用
 POST   /api/songs/upload                 音频 + 可选 cover / lyric / title / artist
-POST|DELETE /api/songs/{id}/lyrics       换 / 清歌词
+POST   /api/songs/{id}/lyrics             换歌词（上传 .lrc / .yrc 文件）
+PUT    /api/songs/{id}/lyrics             直接写歌词文本（{text, ext?}，歌词工作台用）
+DELETE /api/songs/{id}/lyrics             清歌词
+GET    /lyrics                            歌词翻译工作台页面（静态）
 PUT    /api/playlist                     整体替换
 POST   /api/playlist/items               插入已有条目
 POST   /api/playlist/pages               原子：按模板新建页面并插入
@@ -191,6 +200,7 @@ WS     /ws                              首条必须 {"type":"hello","role":"adm
 ```
 
 `GET /api/slides/{sid}` **不存在**（405），单条读取用列表 + find。
+歌词三条写路径（上传 / 文本 / 清除）在歌词属于当前槽位时都会 `emit("lyrics")`，大屏据此重拉歌词并原地重排。
 
 ---
 
@@ -216,7 +226,18 @@ WS     /ws                              首条必须 {"type":"hello","role":"adm
 node --check static/js/admin.js && node --check static/js/display.js
 node --check static/js/templates.js && node --check static/js/slide-thumbs.js
 node --check static/js/slides/registry.js
+node --check static/js/slides/html.js
+node --check static/js/lyrics.js
+node --check static/js/lyrics-edit.js
+node --check static/js/lyrics-tool.js
 $PY -m py_compile app.py state.py store.py
+```
+
+### 纯函数回归（不需要起服务）
+
+```bash
+node .workbuddy/probes/lyrics_unit.mjs        # LRC / YRC / QRC 解析 + 扫色 + 编码
+node .workbuddy/probes/lyrics_edit_unit.mjs  # 工作台：解析 → 改翻译 → 写回 → 大屏仍能读
 ```
 
 ### 浏览器至少覆盖
@@ -238,6 +259,8 @@ $PY -m py_compile app.py state.py store.py
 
 - **编辑已上屏页面被回弹**：`localEdits` / `markLocalEdit` / `hasPendingEdit` 脏标记机制（`admin.js`）。原理：编辑已上屏页面时，大屏每 500ms 回传 progress 会让管理台收到全量 state，`syncSlideFromState` 若照单全收会用旧快照覆盖本地输入；`updateSlideSlots` 的 debounce 回调读的是 `slide.slots` **引用**，窗口内被覆盖就会把旧内容提交上去。服务端追上本地前不覆盖文本字段，只同步独立的高亮属性，1.5s 保险阀防永久阻塞。
 - **歌词**：前奏期 `lyricIdx = -1` 时第 0 行不能被标成 `near`；逐字扫色用 `background-clip:text` + `--sweep` / `--seg-from` / `--seg-to`，不要叠两层文字、不要加 `-webkit-text-stroke`；`reason="seek"` 刻意瞬时落位。
+- **歌词解析分两层**：`lyrics.js`（大屏渲染，丢原始行）和 `lyrics-edit.js`（工作台编辑，保留原始行）都是纯函数。改其中一层要确认另一层仍能读回对方写出的内容（`lyrics_edit_unit.mjs` 做的就是这件事）。
+- **自定义 HTML 页**：`slides/html.js` 必须自带 `patch()`；iframe 是 `sandbox="allow-scripts"`（无同源权限），`destroy()` 延后 400ms 清空 `srcdoc`，让旧根淡出动画走完再停掉页面脚本。
 
 ---
 
@@ -258,11 +281,13 @@ $PY -m py_compile app.py state.py store.py
 
 ## 7. 尚未验证 / 待办（诚实交代）
 
-1. **真机观感未确认**：配色升级、歌词动画、素材操作区块位置只做过无头 Chrome 的几何/像素/控制台检查，投影观感需要人眼。
+1. **真机观感未确认**：配色升级、歌词动画、倒计时进度条、素材操作区块位置只做过无头 Chrome 的几何/像素/控制台检查，投影观感需要人眼。
 2. **真实音频未实测**：无头环境放不出声，播放/暂停/切歌/`ended`、歌词滚动、**断线重连后的歌词位置**只验证了协议层状态机。
 3. **4:3 真机**未确认（只做了 16:9 与视口宽度档位）。
 4. `data/` 仍是测试内容（`slides.json` 有占位文案、节目单里有 `111/111111`、同一张节目单被引用两次）——**交付前需用户决定是否清库**。
 5. `display` 多开时 `song.progress` 会互相覆盖 position（单屏场景可忽略）。
+6. **YRC 只用构造样本验证过**：解析（相对偏移 / QRC 绝对毫秒 / 翻译行挂载）和扫色都在探针里覆盖，但没拿真实网易云 / QQ 歌词文件跑过；遇到怪格式先看 `media/lrcs/` 里的原文。
+7. **自定义 HTML 页的沙盒限制**（无同源、无 `localStorage`、无外网）只做了「同源访问被拒」的断言，没有逐项验证页面内脚本的各种失败方式。
 6. 上传无大小上限（1MB 分块流式，不爆内存但会写满磁盘）。
 7. 大屏锁屏只在歌曲模式出现（既定设计，非疏漏）。
 8. 仓库缺 LICENSE，公开前需决定授权。

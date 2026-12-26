@@ -1,6 +1,7 @@
 // 大屏页面逻辑：渲染状态 + 本地音频播放 + 进度回传
 import { connectWs } from "./ws.js";
 import { cleanupTemplate, renderTemplate, renderers } from "./templates.js";
+import { decodeLyricText, isTimed, parseLyrics, sweepProgress } from "./lyrics.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,6 +11,8 @@ const coverWrap = $("cover-wrap"), coverImg = $("cover-img");
 const barFill = $("bar-fill"), tNow = $("t-now"), tTotal = $("t-total");
 const unlockEl = $("unlock");
 const timerOverlay = $("timer-overlay"), timerDigits = $("timer-digits");
+const timerBarFill = $("timer-bar-fill"), timerElapsed = $("timer-elapsed"),
+  timerTotal = $("timer-total");
 const screens = {
   song: $("screen-song"), slide: $("screen-slide"),
   idle: $("screen-idle"),
@@ -46,8 +49,10 @@ const fmt = (s) => {
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 };
 
-const fmtTimer = (s) => {
-  const total = Math.max(0, Math.ceil(s || 0));
+// mode：ceil 用于「还剩多久」（不能显示 00:00 却还在走），floor 用于「已经用了多久」
+const fmtTimer = (s, mode = "ceil") => {
+  const raw = Math.max(0, s || 0);
+  const total = mode === "floor" ? Math.floor(raw) : Math.ceil(raw);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const sec = total % 60;
@@ -73,6 +78,12 @@ function renderTimer() {
   if (!visible) return;
   const remaining = timerRemaining();
   timerDigits.textContent = fmtTimer(remaining);
+  // 进度条 = 剩余占比：从右往左收缩，和「还剩多少」的数字同向
+  const duration = t.duration || 0;
+  const ratio = duration > 0 ? Math.min(1, Math.max(0, remaining / duration)) : 0;
+  timerBarFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  timerElapsed.textContent = fmtTimer(Math.max(0, duration - remaining), "floor");
+  timerTotal.textContent = fmtTimer(duration, "floor");
   timerOverlay.classList.toggle("paused", t.status === "paused");
   timerOverlay.classList.toggle("urgent", t.status === "ended" ||
     (t.status === "running" && remaining <= 10));
@@ -121,39 +132,13 @@ async function fetchSongData(id) {
     let lyrics = { kind: "plain", lines: [] };
     if (s.lyrics_file) {
       const lr = await fetch(`/media/lrcs/${s.lyrics_file}`);
-      if (lr.ok) lyrics = parseLyrics(await lr.text());
+      // 按字节取回再自己解码：中文歌词常见 GBK，直接 .text() 会变乱码
+      if (lr.ok) lyrics = parseLyrics(decodeLyricText(await lr.arrayBuffer()));
     }
     return { lyrics, cover: s.cover || null };
   } catch {
     return { lyrics: { kind: "plain", lines: [] }, cover: null };
   }
-}
-
-function parseLyrics(text) {
-  const lrcRe = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
-  const transRe = /[（(]\s*翻译\s*[:：]\s*([^）)]*)[）)]/;
-  const items = [];
-  let lrc = false;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    const times = [...line.matchAll(lrcRe)];
-    if (times.length) {
-      lrc = true;
-      const tm = line.match(transRe);
-      const content = line.replace(transRe, "").replace(lrcRe, "").trim();
-      const trans = tm ? tm[1].trim() : "";
-      for (const m of times) {
-        const sec = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3].padEnd(3, "0")) / 1000 : 0);
-        items.push({ t: sec, text: content, trans });
-      }
-    } else {
-      items.push({ t: -1, text: line });
-    }
-  }
-  if (!lrc) return { kind: "plain", lines: items.map((x) => x.text) };
-  items.sort((a, b) => a.t - b.t);
-  return { kind: "lrc", lines: items };
 }
 
 function currentLyricIndex(t) {
@@ -195,11 +180,13 @@ function splitForSweep(text) {
 // 当前行铺一层可扫过的着色层：底色用继承色，扫过部分用朱红。
 // 用 background-clip:text + 宽度百分比实现，文字本身保持同一份字形，
 // 不会出现「叠两层字」导致的字重/抗锯齿发虚。
-function prepareSweep(row) {
+// 有逐词时间（YRC）时片段直接取自词边界：每个词的着色区间和它的真实起止时间一一对应。
+function prepareSweep(row, line) {
   const main = row.querySelector(".lyric-main");
   if (!main || main.dataset.sweepReady === "1") return;
   main.dataset.sweepReady = "1";
-  const parts = splitForSweep(main.textContent || "");
+  const words = line?.words;
+  const parts = words && words.length ? words.map((w) => w.text) : splitForSweep(main.textContent || "");
   main.textContent = "";
   const total = parts.reduce((n, p) => n + p.length, 0) || 1;
   let acc = 0;
@@ -289,26 +276,24 @@ function setLyricIndex(i, animate = true) {
   lyricRows.forEach((row, k) => {
     const cls = "lyric-line " + tierClass(Math.abs(k - focus));
     if (row.className !== cls) row.className = cls; // 档位没变的行不动，避免打断字号过渡
-    if (k === focus) prepareSweep(row);
+    if (k === focus) prepareSweep(row, lyricLyrics.lines[k]);
     else clearSweep(row);
   });
   scrollLyricTo(focus, animate);
   applySweep(); // 切句/暂停态 seek 后立即反映进度，不等下一次 rAF
 }
 
-// 逐字着色：按「本句时长」把扫过进度从 0 推到 1。
-// 时长取下一句起点减本句起点（末句用 4s 兜底），扫动全程线性，
-// 所以跟手程度只取决于时间戳本身，不引入额外延迟。
+// 逐字着色：按本句时长把扫过进度从 0 推到 1。
+// 只有行时间（LRC）时整句线性推进；有逐词时间（YRC）时按每个词的真实起止推进，
+// 词间空档停住不硬推。计算全在 lyrics.js 的纯函数里，这里只负责写回 CSS 变量。
 let sweepRaf = 0;
 function applySweep() {
-  if (lyricIdx < 0) return;
+  if (lyricIdx < 0 || !audio) return;
   const row = lyricRows[lyricIdx];
   if (!row) return;
   const lines = lyricLyrics.lines;
-  const t0 = lines[lyricIdx].t;
-  const t1 = lyricIdx + 1 < lines.length ? lines[lyricIdx + 1].t : t0 + 4;
-  const span = Math.max(0.25, t1 - t0);
-  const p = Math.min(1, Math.max(0, (audio.currentTime - t0) / span));
+  const next = lyricIdx + 1 < lines.length ? lines[lyricIdx + 1].t : null;
+  const p = sweepProgress(lines[lyricIdx], next, audio.currentTime);
   row.style.setProperty("--sweep", p.toFixed(4));
 }
 function sweepTick() {
@@ -320,7 +305,7 @@ function sweepTick() {
 // 把焦点行对齐到 audio.currentTime。播放中由 lyricTick 每帧调，
 // 暂停态 seek 由 timeupdate 调（后台拖进度条时歌词也得跟着走）。
 function syncLyricIndex() {
-  if (lyricLyrics.kind !== "lrc" || !lyricRows.length) return;
+  if (!isTimed(lyricLyrics.kind) || !lyricRows.length) return;
   const i = currentLyricIndex(audio.currentTime);
   if (i !== lyricIdx) setLyricIndex(i);
 }
@@ -346,7 +331,7 @@ function stopLyricLoop() {
 function renderLyricWindow() {
   // LRC：重建轨道并定位到当前行（无过渡，避免从上一首的位置滑过来）
   buildLyricTrack();
-  if (lyricLyrics.kind !== "lrc" || !lyricRows.length) return;
+  if (!isTimed(lyricLyrics.kind) || !lyricRows.length) return;
   // 保持前奏/尾奏的 -1 语义：setLyricIndex 内部会折叠到第 0 行做焦点，
   // 但 sweep 不该在还没到第一句时就开始计时
   setLyricIndexInstant(lyricIdx);
@@ -471,6 +456,15 @@ function setCover(name) {
   }
 }
 
+// 歌词文件在服务端被替换后重新拉取并原地重排：不动音频、不重置播放位置。
+async function reloadLyrics(id) {
+  const meta = await fetchSongData(id);
+  if (loadedSongId !== id) return; // 等待期间已切歌：丢弃
+  lyricLyrics = meta.lyrics;
+  lyricIdx = isTimed(lyricLyrics.kind) && audio ? currentLyricIndex(audio.currentTime) : 0;
+  renderLyricsUI();
+}
+
 function unloadSong() {
   if (audio) {
     audio.pause();
@@ -493,7 +487,7 @@ function unloadSong() {
 
 // 窗口尺寸变化（全屏切换/缩放）：重新居中，避免停在旧位置上
 window.addEventListener("resize", () => {
-  if (lyricLyrics.kind === "lrc" && lyricIdx >= 0) {
+  if (isTimed(lyricLyrics.kind) && lyricIdx >= 0) {
     const target = lyricIdx;
     sizeLyricRows();
     setLyricIndexInstant(target);
@@ -607,7 +601,7 @@ function showScreen(name) {
   activeScreen = name;
   // 新屏拿到真实尺寸后再定位歌词；隐藏期间量不到 offsetTop。
   requestAnimationFrame(() => {
-    if (name === "song" && lyricLyrics.kind === "lrc" && lyricIdx >= 0) {
+    if (name === "song" && isTimed(lyricLyrics.kind) && lyricIdx >= 0) {
       scrollLyricTo(lyricIdx, false);
     }
   });
@@ -634,7 +628,10 @@ function onState(reason, s) {
       unloadSong();
     }
   } else if (audio && loadedSongId === s.song.id) {
-    if (reason === "play") {
+    if (reason === "lyrics") {
+      // 歌词文件被替换（翻译工作台保存 / 后台换歌词）：原地重排，不打断播放
+      reloadLyrics(s.song.id);
+    } else if (reason === "play") {
       if (audioEnded) { audioEnded = false; audio.currentTime = 0; }
       if (unlocked) audio.play().catch(() => {});
       else pendingPlay = true;
@@ -646,7 +643,7 @@ function onState(reason, s) {
         if (audio && loadedSongId === s.song.id) {
           try { audio.currentTime = s.song.position; } catch { /* 忽略 */ }
           // 跳转不做滚动过渡：直接落到目标行
-          if (lyricLyrics.kind === "lrc") setLyricIndex(currentLyricIndex(audio.currentTime), false);
+          if (isTimed(lyricLyrics.kind)) setLyricIndex(currentLyricIndex(audio.currentTime), false);
         }
       });
     } else if (reason === "volume") {

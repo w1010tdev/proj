@@ -855,6 +855,17 @@ kbd {
 }
 .input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 154, 30, .12); }
 textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
+/* 代码槽位（自定义 HTML 页）：等宽、不换行、给足高度 */
+textarea.input.code {
+  min-height: 300px;
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+.code-import { display: flex; justify-content: flex-end; margin: -6px 0 14px; }
 .input::placeholder { color: #B5A998; }
 
 .field-note { color: var(--ink-2); font-size: 9.5px; line-height: 1.55; }
@@ -1358,6 +1369,32 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
 }
 .timer-clock.urgent { color: var(--red); animation: timerUrgent 1s ease-in-out infinite; }
 @keyframes timerUrgent { 50% { transform: scale(1.025); } }
+/* 进度条：剩余占比，锚在右端向左收缩；和大屏悬浮层同一套语义 */
+.timer-bar {
+  height: 6px;
+  margin: 0 2px 6px;
+  border-radius: 999px;
+  background: rgba(201, 154, 30, .18);
+  overflow: hidden;
+}
+.timer-bar-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gold), var(--red));
+  transform-origin: right center;
+  transform: scaleX(1);
+  transition: transform .22s linear;
+}
+.timer-foot {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.timer-foot b { font-weight: 600; color: var(--ink); }
+.timer-foot.urgent b { color: var(--red); }
 .timer-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-btn {
   padding: 6px 9px;
@@ -1483,6 +1520,10 @@ textarea.input { min-height: 92px; resize: vertical; line-height: 1.65; }
 .tmpl-card .slide-thumb, .slide-thumb.tmpl-card { background: #F6E9D4; }
 .slide-thumb.tmpl-quote { border-left: .38em solid #C23A26; }
 .slide-thumb.tmpl-program { background: #FBF8F1; }
+.slide-thumb.tmpl-html {
+  background: #FFFDF8;
+  border: 1px dashed rgba(201, 154, 30, .55);
+}
 .slide-thumb.tmpl-clock {
   align-items: center;
   background: #1F1B18;

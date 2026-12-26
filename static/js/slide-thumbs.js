@@ -65,6 +65,15 @@ function buildContent(kind, slots) {
       line("tt-source", `${participants.length} 人 · 已抽 ${drawn.length}`),
     ];
   }
+  if (kind === "html") {
+    // 自定义 HTML 页不执行源码，只给一个「代码页」骨架
+    const filled = slot(slots, "html").trim().length > 0;
+    return [
+      line("tt-kicker", "HTML"),
+      line("tt-title compact", "</>"),
+      line("tt-copy", filled ? "自定义页面" : "空白 HTML"),
+    ];
+  }
   return [
     line("tt-title", slot(slots, "title") || "主题欢迎"),
     line("tt-copy", slot(slots, "subtitle") || "副标题"),

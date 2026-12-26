@@ -1,0 +1,162 @@
+// 歌词编辑模型：纯函数、无 DOM（工作台页面与探针共用）。
+//
+// 与 lyrics.js 的区别：那边是「给大屏渲染用」的解析（会丢原始行），
+// 这边按「原始行」保留一切，只替换原文/翻译，写回后保证仍能被 lyrics.js 识别。
+//
+// 行模型：{ kind, raw, tags, time, text, trans, canEditText, canTrans, owner }
+//   kind  meta   [ti:…] 之类整行标签（只读）
+//         plain  没有任何时间标签的普通行（可改原文，不能加翻译）
+//         lrc    [mm:ss.xx]文本（可改原文，翻译写成行内「（翻译：…）」）
+//         yrc    [起点ms,时长ms]词(偏移,时长)…（原文与词时间绑定，只读；翻译写成紧随其后的 LRC 行）
+//         yrcraw [起点ms,时长ms]文本 —— 没有逐词时间的怪行（只读）
+//         trans  被判定为某条 yrc 行翻译的独立行（写回时由 owner 重新生成）
+
+const LRC_TAG = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+const YRC_LINE = /^\[(\d+),(\d+)\](.*)$/;
+const YRC_WORD = /([^()]*)\((\d+),(\d+)(?:,\d+)?\)/g;
+const TRANS = /[（(]\s*翻译\s*[:：]\s*([^）)]*)[）)]/; // 非贪婪，兼容旧文件
+const TRANS_TAIL = /[（(]\s*翻译\s*[:：]\s*([\s\S]*)[）)]\s*$/; // 行尾的翻译：允许译文里带括号
+const TRANS_OPEN = /[（(]\s*翻译\s*[:：]/; // 手打漏了右括号
+const META_LINE = /^\[[A-Za-z_]+\s*:[^\]]*\]$/;
+const JSON_LINE = /^\{.*\}$/;
+
+const tagSeconds = (m) =>
+  Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3].padEnd(3, "0")) / 1000 : 0);
+
+// 秒 → [mm:ss.xx]（百分之一秒，避免进位成 60.00）
+export function formatTag(seconds) {
+  const cs = Math.max(0, Math.round((Number(seconds) || 0) * 100));
+  const mm = Math.floor(cs / 6000);
+  const rest = cs % 6000;
+  return `[${String(mm).padStart(2, "0")}:${String(Math.floor(rest / 100)).padStart(2, "0")}.${String(rest % 100).padStart(2, "0")}]`;
+}
+
+function splitTrans(body) {
+  const tail = body.match(TRANS_TAIL);
+  if (tail) return { text: body.replace(TRANS_TAIL, "").trim(), trans: tail[1].trim() };
+  const mid = body.match(TRANS);
+  if (mid) return { text: body.replace(TRANS, "").trim(), trans: mid[1].trim() };
+  const open = body.match(TRANS_OPEN);
+  if (open) {
+    return {
+      text: body.slice(0, open.index).trim(),
+      trans: body.slice(open.index + open[0].length).trim(),
+    };
+  }
+  return { text: body.trim(), trans: "" };
+}
+
+function yrcWords(rest) {
+  const words = [];
+  YRC_WORD.lastIndex = 0;
+  let m;
+  while ((m = YRC_WORD.exec(rest))) {
+    if (m[1]) words.push(m[1]);
+  }
+  return words;
+}
+
+// YRC 文件里紧跟的 LRC 行：起点对得上（±120ms）且文本不同的，认作该逐词行的翻译
+function attachOwners(rows) {
+  rows.forEach((row, i) => {
+    if (row.kind !== "yrc" || row.trans) return;
+    const j = rows.findIndex((x, k) => k !== i && !x.owner
+      && (x.kind === "lrc" || x.kind === "yrcraw")
+      && x.time !== null && x.text && x.text !== row.text
+      && Math.abs(x.time - row.time) <= 0.12);
+    if (j < 0) return;
+    rows[j].kind = "trans";
+    rows[j].owner = i;
+    rows[j].canEditText = false;
+    rows[j].canTrans = false;
+    row.trans = rows[j].text;
+  });
+}
+
+export function parseEditable(text) {
+  const rows = [];
+  for (const raw of String(text ?? "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue; // 空行不保留，写回时统一行距
+    if (META_LINE.test(line) || JSON_LINE.test(line)) {
+      rows.push({ kind: "meta", raw: line, tags: "", time: null, text: line, trans: "",
+                  canEditText: false, canTrans: false, owner: null });
+      continue;
+    }
+    const ym = line.match(YRC_LINE);
+    if (ym) {
+      const start = Number(ym[1]) / 1000;
+      const words = yrcWords(ym[3]);
+      if (words.length) {
+        rows.push({ kind: "yrc", raw: line, tags: `[${ym[1]},${ym[2]}]`, time: start,
+                    text: words.join(""), trans: "", canEditText: false, canTrans: true, owner: null });
+      } else if (ym[3].trim()) {
+        rows.push({ kind: "yrcraw", raw: line, tags: `[${ym[1]},${ym[2]}]`, time: start,
+                    text: ym[3].trim(), trans: "", canEditText: false, canTrans: false, owner: null });
+      }
+      continue;
+    }
+    LRC_TAG.lastIndex = 0;
+    const tags = [...line.matchAll(LRC_TAG)];
+    if (tags.length) {
+      const { text: body, trans } = splitTrans(line.replace(LRC_TAG, ""));
+      rows.push({
+        kind: "lrc",
+        raw: line,
+        tags: tags.map((m) => m[0]).join(""),
+        time: tagSeconds(tags[0]),
+        text: body,
+        trans,
+        canEditText: true,
+        canTrans: true,
+        owner: null,
+      });
+      continue;
+    }
+    rows.push({ kind: "plain", raw: line, tags: "", time: null, text: line, trans: "",
+                canEditText: true, canTrans: false, owner: null });
+  }
+  attachOwners(rows);
+  const kind = rows.some((r) => r.kind === "yrc")
+    ? "yrc"
+    : rows.some((r) => r.kind === "lrc" || r.kind === "yrcraw" || r.kind === "trans")
+      ? "lrc"
+      : "plain";
+  return { kind, rows };
+}
+
+// 译文里换行会破坏行结构；LRC 行内翻译靠行尾括号收口，行尾空白也要去掉
+const cleanTrans = (value) => String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+
+export function serializeEditable(rows) {
+  const out = [];
+  for (const row of rows) {
+    if (row.kind === "trans") continue; // 由 owner 重新生成，不原样写回
+    if (row.kind === "meta" || row.kind === "yrc" || row.kind === "yrcraw") {
+      out.push(row.raw);
+      // 逐词行的翻译写成紧随其后的 LRC 行：lyrics.js 会按起点把它挂回这一行
+      if (row.kind === "yrc" && cleanTrans(row.trans)) {
+        out.push(formatTag(row.time) + cleanTrans(row.trans));
+      }
+      continue;
+    }
+    if (row.kind === "plain") {
+      out.push(String(row.text ?? "").trim());
+      continue;
+    }
+    if (row.kind === "lrc") {
+      const trans = cleanTrans(row.trans);
+      out.push(row.tags + String(row.text ?? "").trim() + (trans ? `（翻译：${trans}）` : ""));
+    }
+  }
+  return out.length ? out.join("\n") + "\n" : "";
+}
+
+// 统计：可填翻译的行数 / 已填数
+export function transStats(rows) {
+  const fillable = rows.filter((r) => r.canTrans);
+  return {
+    total: fillable.length,
+    filled: fillable.filter((r) => cleanTrans(r.trans)).length,
+  };
+}

@@ -37,7 +37,7 @@
 
 - `id` 使用小写英文和连字符，必须与模块文件名、注册表键一致。
 - `slots[].key` 在同一模板内唯一，建议 camelCase。
-- `type` 只用管理台已支持的 `text`、`textarea`、`list`。
+- `type` 只用管理台已支持的 `text`、`textarea`、`list`；`code`（等宽代码框 + 从 `.html` 导入）只给内置的 `html` 模板用，新模板不要用。
 - 每个槽位必须有 `label` 和合理 `default`，新建后立即可预览。
 - 注释和 UI 文案使用中文。
 

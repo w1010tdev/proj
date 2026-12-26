@@ -55,6 +55,11 @@ class SlidePatch(BaseModel):
     slots: Optional[dict] = None
 
 
+class LyricTextIn(BaseModel):
+    text: str
+    ext: Optional[str] = None  # 落盘扩展名（.lrc / .yrc）；留空则沿用现有歌词文件的格式
+
+
 class PlaylistItemIn(BaseModel):
     id: Optional[str] = None
     type: str
@@ -95,6 +100,11 @@ async def admin_page():
 @app.get("/display")
 async def display_page():
     return FileResponse(STATIC / "display.html")
+
+
+@app.get("/lyrics")
+async def lyrics_page():
+    return FileResponse(STATIC / "lyrics.html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -195,6 +205,20 @@ async def api_upload_lyrics(sid: str, lyric: UploadFile = Form(...)):
         raise HTTPException(400, str(e))
     if not s:
         raise HTTPException(404, "歌曲不存在")
+    await notify_lyrics_changed(sid)
+    return s
+
+
+@app.put("/api/songs/{sid}/lyrics")
+async def api_set_lyrics_text(sid: str, body: LyricTextIn):
+    """歌词翻译工作台：直接写文本（UTF-8），不必走文件上传。"""
+    try:
+        s = store.set_song_lyrics_text(sid, body.text, ext=body.ext)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not s:
+        raise HTTPException(404, "歌曲不存在")
+    await notify_lyrics_changed(sid)
     return s
 
 
@@ -202,6 +226,7 @@ async def api_upload_lyrics(sid: str, lyric: UploadFile = Form(...)):
 async def api_clear_lyrics(sid: str):
     if not store.clear_song_lyrics(sid):
         raise HTTPException(404, "歌曲不存在")
+    await notify_lyrics_changed(sid)
     return {"ok": True}
 
 
@@ -290,6 +315,13 @@ async def api_reorder_playlist(body: PlaylistOrderIn):
 
 # ---------- WebSocket ----------
 timer_task: Optional[asyncio.Task] = None
+
+
+async def notify_lyrics_changed(sid: str) -> None:
+    """歌词文件变了：正在播这首歌的大屏要立刻重排（reason=lyrics）。"""
+    if state.song["id"] == sid:
+        state.bump()
+        await emit("lyrics")
 
 
 def clear_song_slot() -> None:

@@ -23,8 +23,10 @@ const fmt = (seconds) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
 
-const fmtTimer = (seconds) => {
-  const total = Math.max(0, Math.ceil(Number(seconds) || 0));
+// mode：ceil 用于「还剩多久」，floor 用于「已经用了多久」
+const fmtTimer = (seconds, mode = "ceil") => {
+  const raw = Math.max(0, Number(seconds) || 0);
+  const total = mode === "floor" ? Math.floor(raw) : Math.ceil(raw);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
@@ -778,12 +780,18 @@ function addInfoBlock(parent, label, value) {
   parent.append(block);
 }
 
+// 歌词文件后缀决定大屏怎么解析：.yrc 逐词、.lrc 逐行
+function lyricKindLabel(file) {
+  if (!file) return "无歌词";
+  return file.toLowerCase().endsWith(".yrc") ? "已关联 YRC（逐词）" : "已关联 LRC（逐行）";
+}
+
 function renderSongInspector(box, item, song) {
   const grid = el("div", "music-info-grid");
   addInfoBlock(grid, "曲名", song.title);
   addInfoBlock(grid, "歌手", song.artist || "未填写");
   addInfoBlock(grid, "音频文件", song.file);
-  addInfoBlock(grid, "歌词", song.lyrics_file ? "已关联 LRC" : "无 LRC");
+  addInfoBlock(grid, "歌词", lyricKindLabel(song.lyrics_file));
   box.append(grid);
 
   const note = el("p", "field-note music-inspector-note");
@@ -872,17 +880,33 @@ function renderSlideInspector(box, item, slide) {
       box.append(buildListField(slide, slot));
       continue;
     }
-    const control = slot.type === "textarea" ? el("textarea", "input") : el("input", "input");
+    const isCode = slot.type === "code";
+    const control = isCode || slot.type === "textarea"
+      ? el("textarea", isCode ? "input code" : "input")
+      : el("input", "input");
+    if (isCode) {
+      control.rows = 18;
+      control.wrap = "off"; // 代码不自动换行，横向滚动更好读
+      control.spellcheck = false;
+    }
     control.value = slide.slots?.[slot.key] ?? "";
     control.placeholder = slot.label;
-    control.oninput = () => {
+    const commit = () => {
       slide.slots[slot.key] = control.value;
       if (slot.key === "title") updateRowTitle(item);
       updateSlideSlots(slide);
       if (slot.key === "programs") updateProgramHighlightControls();
       updateLotteryControls();
     };
-    box.append(createField(slot.label, control));
+    control.oninput = commit;
+    box.append(createField(
+      slot.label,
+      control,
+      isCode
+        ? "整页 HTML，在沙盒 iframe 里渲染：脚本可用，但访问不到本系统的页面与接口；样式请写进 <style>，别依赖外网。"
+        : "",
+    ));
+    if (isCode) box.append(buildCodeImport(control, commit));
   }
 
   if (!template?.slots?.length) {
@@ -919,10 +943,37 @@ function buildAssetActions(title, buttons) {
   return section;
 }
 
+// 代码槽位（自定义 HTML 页）：从本地 .html 文件读入，省得手贴一大段
+function buildCodeImport(control, onLoaded) {
+  const wrap = el("div", "code-import");
+  const input = el("input");
+  input.type = "file";
+  input.accept = ".html,.htm,text/html";
+  input.hidden = true;
+  const button = el("button", "btn btn-ghost btn-sm");
+  button.type = "button";
+  button.append(icon("fa-file-arrow-up"), document.createTextNode("从 .html 文件导入"));
+  button.onclick = () => input.click();
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      control.value = await file.text();
+      onLoaded(); // 走和手打一样的提交路径：预览、列表、防抖广播都一致
+      showToast(`已导入 ${file.name}，内容已同步`);
+    } catch {
+      showToast("读取文件失败");
+    }
+    input.value = "";
+  };
+  wrap.append(input, button);
+  return wrap;
+}
+
 function pickLyrics(song) {
   const input = el("input");
   input.type = "file";
-  input.accept = ".lrc";
+  input.accept = ".lrc,.yrc";
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
@@ -944,7 +995,7 @@ function pickLyrics(song) {
 async function clearLyrics(song) {
   const ok = await uiDialog({
     title: "清除歌词",
-    body: `「${song.title || "这首歌"}」的 LRC 会被删除，大屏改为纯文本歌词或不再显示歌词。`,
+    body: `「${song.title || "这首歌"}」的歌词文件会被删除，大屏改为纯文本歌词或不再显示歌词。`,
     okText: "清除",
     danger: true,
   });
@@ -1379,6 +1430,14 @@ function renderTimer() {
   $("timer-status").className = `status-pill ${timer.status === "running" || timer.status === "ended" ? "live" : "neutral"}`;
   const urgent = timer.status === "ended" || (timer.status === "running" && shown <= 10);
   $("timer-clock").classList.toggle("urgent", urgent);
+  // 进度条 = 剩余占比（从右往左收缩），与大屏悬浮层同语义
+  const duration = timer.duration || 0;
+  const ratio = duration > 0 ? Math.min(1, Math.max(0, shown / duration)) : 0;
+  $("timer-bar-fill").style.transform = `scaleX(${ratio.toFixed(4)})`;
+  $("timer-elapsed").textContent = fmtTimer(Math.max(0, duration - shown), "floor");
+  $("timer-total").textContent = fmtTimer(duration, "floor");
+  $("timer-foot").classList.toggle("urgent", urgent);
+
   $("timer-start").querySelector("span").textContent = timer.status === "paused"
     ? "继续"
     : timer.status === "running"
@@ -1660,7 +1719,7 @@ function renderSongUpload(body) {
   artistInput.id = "insert-song-artist";
   artistInput.placeholder = "可选";
   artist.append(artistInput);
-  form.append(title, artist, fileField("insert-cover", "封面图片", "image/*"), fileField("insert-lyric", "LRC 歌词", ".lrc"));
+  form.append(title, artist, fileField("insert-cover", "封面图片", "image/*"), fileField("insert-lyric", "歌词（LRC 逐行 / YRC 逐词）", ".lrc,.yrc"));
   body.append(form);
 }
 
@@ -1945,6 +2004,8 @@ $("transport-next").onclick = () => ws.send({ type: "stage.next" });
 $("music-play").onclick = togglePlayback;
 
 $("tool-timer").onclick = () => openDrawer("timer");
+// 歌词翻译工作台是独立页面：新标签打开，免得打断正在排的导播台
+$("tool-lyrics").onclick = () => window.open("/lyrics", "_blank", "noopener");
 $("tool-standby").onclick = () => ws.send({ type: "stage.standby" });
 
 $("timer-close").onclick = () => closeOverlay($("timer-mask"));

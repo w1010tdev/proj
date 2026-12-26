@@ -491,6 +491,39 @@ body {
   transition: color var(--dur-normal) var(--ease-soft);
 }
 .timer-overlay.paused { opacity: .72; }
+/* 进度条：剩余占比，锚在右端向左收缩（和右对齐的数字同向）。
+   JS 每 200ms 更新一次 scaleX，linear 过渡把两次更新之间的空档补平。 */
+.timer-bar {
+  margin-top: calc(var(--u) * .6);
+  height: calc(var(--u) * .34);
+  border-radius: 999px;
+  background: rgba(201, 154, 30, .18);
+  overflow: hidden;
+}
+.timer-bar-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gold), var(--red));
+  transform-origin: right center;
+  transform: scaleX(1);
+  transition: transform .22s linear, filter var(--dur-normal) var(--ease-soft);
+  will-change: transform;
+}
+.timer-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--u) * 1);
+  margin-top: calc(var(--u) * .32);
+  color: var(--ink-2);
+  font-size: calc(var(--u) * .7);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+}
+.timer-foot b { font-weight: 600; color: var(--ink); }
+.timer-overlay.paused .timer-bar-fill { filter: saturate(.35); }
+.timer-overlay.urgent .timer-bar-fill { background: var(--red); }
+.timer-overlay.urgent .timer-foot b { color: var(--red); }
 .timer-overlay.urgent {
   border-color: rgba(194, 58, 38, .58);
   box-shadow: 0 14px 48px rgba(194, 58, 38, .2);
@@ -526,6 +559,16 @@ body {
 #screen-slide > .tmpl {
   position: absolute;
   inset: 0;
+}
+
+/* 自定义 HTML 页：整页沙盒 iframe，自己管自己的排版 */
+.tmpl-html { padding: 0; }
+.hx-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg);
 }
 /* 幻灯片内容切换：旧根滑出移除，新根弹性进入（buildSlide 附加类） */
 .tmpl.slide-in {

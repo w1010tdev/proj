@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>元旦班会 · 歌词翻译工作台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/lyrics.css">
+</head>
+<body>
+<div class="lyr-app">
+  <header class="lyr-head">
+    <div class="lyr-head-copy">
+      <span class="eyebrow">LYRICS</span>
+      <h1>歌词翻译工作台</h1>
+      <p>逐行填翻译，保存时自动套好格式写回服务器；正在播这首歌的大屏会立刻重排。</p>
+    </div>
+    <div class="lyr-head-actions">
+      <a class="btn btn-ghost" href="/admin"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> 返回导播台</a>
+      <a class="btn btn-ghost" href="/display" target="_blank" rel="noopener">
+        <i class="fa-solid fa-tv" aria-hidden="true"></i> 打开大屏
+      </a>
+    </div>
+  </header>
+
+  <main class="lyr-main">
+    <aside class="lyr-songs" aria-label="曲库">
+      <h2>曲库</h2>
+      <div id="song-list" class="song-list"></div>
+    </aside>
+
+    <section class="lyr-editor" aria-label="歌词编辑">
+      <div id="editor-head" class="editor-head"></div>
+      <div id="editor-body" class="editor-body"></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script type="module" src="/static/js/lyrics-tool.js"></script>
+</body>
+</html>

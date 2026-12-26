@@ -1,11 +1,14 @@
 # 元旦班会 · 大屏展示系统
 
-班级元旦班会用的本地展示系统：管理台（`/admin`）是单页导播工作台，大屏（`/display`）全屏展示。支持歌曲 + 同步歌词播放、七种幻灯片模板、WebSocket 实时同步。
+班级元旦班会用的本地展示系统：管理台（`/admin`）是单页导播工作台，大屏（`/display`）全屏展示。支持歌曲 + 同步歌词播放（逐行 LRC / 逐词 YRC）、八种幻灯片模板（含自定义 HTML）、WebSocket 实时同步。
 
 ## 功能
 
-- **歌曲播放**：上传音频（mp3/m4a/aac/ogg/wav）、封面、LRC 歌词；大屏本地播放，进度/音量由管理台控制，自动滚动歌词（英文 + 中文翻译）
-- **幻灯片**：七种模板——主题欢迎、致辞寄语、金句引用、节日贺卡、节目单、整屏时钟、随机抽人
+- **歌曲播放**：上传音频（mp3/m4a/aac/ogg/wav）、封面、歌词；大屏本地播放，进度/音量由管理台控制，自动滚动歌词（英文 + 中文翻译）
+- **逐词歌词（YRC）**：支持 `[起点ms,时长ms]词(偏移ms,时长ms)…` 的逐词时间（网易云 YRC，QQ 的 QRC 绝对毫秒也识别），扫色按每个词的真实起止推进，词间空档停住不硬推
+- **歌词翻译工作台**：独立页面 `/lyrics`，逐行填翻译、自动套好格式写回服务器；正在播这首歌的大屏立刻重排。GBK 歌词会自动转成 UTF-8
+- **幻灯片**：八种模板——主题欢迎、致辞寄语、金句引用、节日贺卡、节目单、整屏时钟、随机抽人、自定义 HTML
+- **自定义 HTML 页**：整页 HTML 源码在沙盒 iframe 里渲染（脚本可用，但碰不到本系统页面与接口），可从 `.html` 文件导入；适合现场临时「vibe coding」一页
 - **实时同步**：管理台所有操作通过 WebSocket 即时广播到大屏；无后台轮询
 - **锁屏**：大屏进入歌曲模式先显示"轻触开始"，解锁后全屏播放
 - **单页工作台**：左侧是唯一播放列表，中间预览当前选中项，右侧编辑内容，底部常驻现场控制
@@ -14,7 +17,7 @@
 - **轻量缩略图**：音乐显示封面与曲名；幻灯片用静态骨架缩略图，不为每一行创建 iframe 或模板定时器
 - **手动导播**：没有自动播放、自动切歌或自动推进；上一条 / 下一条、音乐播放和待命由现场显式操作
 - **简洁现场栏**：只保留上一条、下一条、倒计时和待命；待命保留队列游标，双击原条目即可恢复
-- **环节计时**：大屏悬浮倒计时，最后 10 秒强化提示；预设与输入值同步，支持暂停、继续和复位并隐藏
+- **环节计时**：大屏悬浮倒计时（数字 + 进度条 + 已用/总时长），最后 10 秒强化提示；预设与输入值同步，支持暂停、继续和复位并隐藏
 - **随机抽人模板**：名单可直接在右侧编辑；逐位抽取、不重复、实时更新选中预览和已上屏页面
 - **本机预览**：中央画布复用大屏真实渲染器；双击或 Enter 后才改变现场画面
 - **快捷键**：方向键选择、Enter 上屏/装填、Space 播放暂停、Alt+方向键导播、Alt+N 插入等
@@ -31,8 +34,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 - 管理台：http://localhost:8000/admin
 - 大屏：http://localhost:8000/display
+- 歌词翻译工作台：http://localhost:8000/lyrics
 
-首次启动自动创建 `data/`（默认七种版式 + 空库）与 `media/` 目录，无需手动准备。运行时内容变更即写盘，重启不丢失。
+首次启动自动创建 `data/`（默认八种版式 + 空库）与 `media/` 目录，无需手动准备。运行时内容变更即写盘，重启不丢失。
 
 > 换新机器部署、迁移旧内容、常见问题见 [`docs/deploy-and-usage.md`](docs/deploy-and-usage.md)。
 
@@ -61,8 +65,9 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ├── static/
 │   ├── admin.html      # 管理台
 │   ├── display.html    # 大屏
-│   ├── css/            # base（设计系统）/ admin / display
-│   ├── js/             # admin / display / templates / ws / slide-thumbs
+│   ├── lyrics.html     # 歌词翻译工作台
+│   ├── css/            # base（设计系统）/ admin / display / lyrics
+│   ├── js/             # admin / display / templates / ws / slide-thumbs / lyrics*
 │   ├── js/slides/      # 每个幻灯片模板一个独立渲染模块 + 注册表
 │   └── vendor/         # 本地 Font Awesome 资源
 ├── agents/
@@ -78,6 +83,7 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 - `data/slides.json`、`data/songs.json`、`data/templates.json`、`data/playlist.json` 与 `media/` 均为运行时数据，已在 `.gitignore` 中排除；克隆后首次启动自动重建空库
 - 版式模板在 `store.py` 的 `DEFAULT_TEMPLATES` 中定义，启动时增量合并进 `templates.json`；新增模板步骤见 `docs/agent-handoff.md` §2 与 `agents/template-author/AGENTS.md`
+- 歌词文件在 `media/lrcs/`，扩展名 `.lrc`（逐行）或 `.yrc`（逐词）；解析按内容判断，扩展名只是文件名
 - 播放列表 v3 只保存顺序与引用：`{id,type:"song"|"slide",refId}`。播放、切歌和推进均不自动发生
 - 管理台的 `selectedItemId` 仅保存在当前页面；实际上屏项以服务端 `playlist.activeId` 为准
 

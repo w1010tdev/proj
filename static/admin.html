@@ -166,6 +166,10 @@
         <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
         <span id="timer-chip" class="tool-chip hidden">05:00</span>
       </button>
+      <button id="tool-lyrics" class="icon-btn tool-btn" type="button"
+              title="歌词翻译工作台" aria-label="打开歌词翻译工作台">
+        <i class="fa-solid fa-language" aria-hidden="true"></i>
+      </button>
       <button id="tool-standby" class="icon-btn tool-btn" type="button"
               title="待命" aria-label="待命">
         <i class="fa-solid fa-pause" aria-hidden="true"></i>
@@ -221,6 +225,11 @@
         <span class="hint">最后 10 秒强化提醒</span>
       </div>
       <div id="timer-clock" class="timer-clock">05:00</div>
+      <div class="timer-bar" aria-hidden="true"><div class="timer-bar-fill" id="timer-bar-fill"></div></div>
+      <div class="timer-foot" id="timer-foot">
+        <span>已用 <b id="timer-elapsed">00:00</b></span>
+        <span>共 <b id="timer-total">05:00</b></span>
+      </div>
       <div class="timer-presets">
         <button class="chip-btn" data-duration="60" type="button">1 分钟</button>
         <button class="chip-btn" data-duration="180" type="button">3 分钟</button>
