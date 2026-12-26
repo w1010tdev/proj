@@ -4,7 +4,7 @@
 //   plain  纯文本：整份文件没有任何时间标签
 //   lrc    [mm:ss.xx]文本，可带「（翻译：xxx）」
 //   yrc    逐词时间（网易云 YRC）：[行起点ms,行时长ms]词(偏移ms,时长ms)词(偏移ms,时长ms)…
-//          QQ 音乐的 QRC 用绝对毫秒（词(起点ms,终点ms)），这里一并识别。
+//          也兼容 QRC：词前带绝对毫秒 (起点ms,时长ms,标记)词…，以及行尾内联「（翻译：…）」。
 //
 // 行模型：{ t, end?, text, trans, words? }
 //   t      行起点（秒）
@@ -16,6 +16,7 @@
 const LRC_TAG = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const YRC_LINE = /^\[(\d+),(\d+)\](.*)$/;
 const YRC_WORD = /([^()]*)\((\d+),(\d+)(?:,\d+)?\)/g;
+const QRC_TIME = /\((\d+),(\d+)(?:,\d+)?\)/g;
 const TRANS = /[（(]\s*翻译\s*[:：]\s*([^）)]*)[）)]/; // 非贪婪，兼容旧文件
 const TRANS_TAIL = /[（(]\s*翻译\s*[:：]\s*([\s\S]*)[）)]\s*$/; // 行尾的翻译：允许译文里带括号
 const META_LINE = /^\[[A-Za-z_]+\s*:[^\]]*\]$/; // [ti:…] [ar:…] [offset:0] 之类整行标签
@@ -24,8 +25,36 @@ const JSON_LINE = /^\{.*\}$/; // 部分 YRC 开头带一行 JSON 元信息
 const lrcSeconds = (m) =>
   Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3].padEnd(3, "0")) / 1000 : 0);
 
+// QQ 音乐 QRC：时间标记在词前面，(起点ms,时长ms,标记)词(起点ms,时长ms,标记)词…
+// 第二个数字既可能是时长（<= 起点），也可能是绝对终点（> 起点）。
+// 网易云导出的「逐词 LRC」常见这种形态，行尾还带内联「（翻译：…）」。
+function parseQrcWords(rest) {
+  const marks = [];
+  QRC_TIME.lastIndex = 0;
+  let m;
+  while ((m = QRC_TIME.exec(rest))) {
+    marks.push({ start: m.index, end: QRC_TIME.lastIndex, a: Number(m[1]), b: Number(m[2]) });
+  }
+  if (!marks.length) return null;
+  const words = [];
+  for (let i = 0; i < marks.length; i++) {
+    const cur = marks[i];
+    const nextStart = i + 1 < marks.length ? marks[i + 1].start : rest.length;
+    // 保留词尾空格，拼回整行才不会把 "We don't" 粘成 "Wedon't"
+    const text = i + 1 < marks.length
+      ? rest.slice(cur.end, nextStart)
+      : rest.slice(cur.end, nextStart).trim();
+    if (!text) continue;
+    const t0 = cur.a / 1000;
+    const t1 = (cur.b > cur.a ? cur.b : cur.a + cur.b) / 1000;
+    words.push({ text, t0, t1: Math.max(t0, t1) });
+  }
+  return words.length ? words : null;
+}
+
 // 解析一行的逐词时间。lineStart/lineDur 单位毫秒（来自 [起点,时长]）。
 function parseWords(rest, lineStart, lineDur) {
+  if (/^\(\d+,\d+/.test(rest.trim())) return parseQrcWords(rest);
   const raw = [];
   YRC_WORD.lastIndex = 0;
   let m;
@@ -94,7 +123,12 @@ export function parseLyrics(text) {
     if (ym) {
       const start = Number(ym[1]);
       const dur = Number(ym[2]);
-      const words = parseWords(ym[3], start, dur);
+      // 逐词行同样支持行尾内联「（翻译：…）」：先抽出来，别让它混进最后一个词里
+      const tail = ym[3].match(TRANS_TAIL);
+      const tm = tail || ym[3].match(TRANS);
+      const trans = tm ? tm[1].trim() : "";
+      const body = tm ? ym[3].replace(tail ? TRANS_TAIL : TRANS, "") : ym[3];
+      const words = parseWords(body, start, dur);
       if (words) {
         timed = true;
         wordTimed = true;
@@ -102,13 +136,13 @@ export function parseLyrics(text) {
           t: start / 1000,
           end: (start + dur) / 1000,
           text: words.map((w) => w.text).join(""),
-          trans: "",
+          trans,
           words,
         });
-      } else if (ym[3].trim()) {
+      } else if (body.trim()) {
         // [起点,时长] 却没有词时间：当作普通带时间的整行（多半是翻译）
         timed = true;
-        rows.push({ t: start / 1000, text: ym[3].trim(), trans: "" });
+        rows.push({ t: start / 1000, text: body.trim(), trans });
       }
       continue;
     }

@@ -487,6 +487,21 @@ async def handle(msg: dict) -> None:
         state.bump()
         await emit("volume")
 
+    elif t == "song.lyricsOffset":
+        sid = msg.get("songId") or state.song["id"]
+        if not sid:
+            return
+        try:
+            offset = float(msg.get("offset", 0.0))
+        except (TypeError, ValueError):
+            return
+        if not store.set_song_lyrics_offset(sid, offset):
+            return
+        # 只改歌词时间轴：不动音频、不重拉歌词文件；大屏立刻按新偏移重算焦点和扫色
+        if state.song["id"] == sid:
+            state.bump()
+            await emit("lyrics-offset")
+
     elif t == "slide.update":
         slide = store.get_slide(msg.get("slideId") or "")
         if not slide:

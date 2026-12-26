@@ -915,6 +915,42 @@ textarea.input.code {
 .inspector-section-head span { color: var(--ink-2); font-size: 9.5px; }
 .asset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .asset-actions .btn { flex: 1 1 auto; }
+/* 歌词延迟微调：检查器是浅色底，滑块配色单独覆盖深色舞台的默认样式 */
+.lyric-offset {
+  margin-bottom: 12px;
+  padding: 9px 10px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.lyric-offset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+.lyric-offset-head > span { color: var(--ink-2); }
+.lyric-offset-value { color: var(--red); font-variant-numeric: tabular-nums; font-size: 11px; }
+.lyric-offset .slider-track { background: var(--line); }
+.lyric-offset .slider-track::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 1px;
+  height: 10px;
+  background: var(--ink-2);
+  opacity: .45;
+  transform: translateX(-50%);
+}
+.lyric-offset .slider-fill { background: var(--gold-deep); }
+.lyric-offset .slider-knob {
+  border-color: var(--gold-deep);
+  box-shadow: 0 1px 4px rgba(52, 45, 38, .22);
+}
+.lyric-offset .field-note { margin-top: 4px; font-size: 10px; }
 .program-highlight-list { display: grid; gap: 6px; }
 .program-highlight-row {
   display: flex;

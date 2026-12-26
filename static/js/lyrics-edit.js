@@ -7,13 +7,15 @@
 //   kind  meta   [ti:…] 之类整行标签（只读）
 //         plain  没有任何时间标签的普通行（可改原文，不能加翻译）
 //         lrc    [mm:ss.xx]文本（可改原文，翻译写成行内「（翻译：…）」）
-//         yrc    [起点ms,时长ms]词(偏移,时长)…（原文与词时间绑定，只读；翻译写成紧随其后的 LRC 行）
+//         yrc    [起点ms,时长ms]词(偏移,时长)… / QRC 词前绝对毫秒（原文与词时间绑定，
+//                只读；翻译可内联「（翻译：…）」，也可写成紧随其后的 LRC 行）
 //         yrcraw [起点ms,时长ms]文本 —— 没有逐词时间的怪行（只读）
 //         trans  被判定为某条 yrc 行翻译的独立行（写回时由 owner 重新生成）
 
 const LRC_TAG = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const YRC_LINE = /^\[(\d+),(\d+)\](.*)$/;
 const YRC_WORD = /([^()]*)\((\d+),(\d+)(?:,\d+)?\)/g;
+const QRC_TIME = /\((\d+),(\d+)(?:,\d+)?\)/g;
 const TRANS = /[（(]\s*翻译\s*[:：]\s*([^）)]*)[）)]/; // 非贪婪，兼容旧文件
 const TRANS_TAIL = /[（(]\s*翻译\s*[:：]\s*([\s\S]*)[）)]\s*$/; // 行尾的翻译：允许译文里带括号
 const TRANS_OPEN = /[（(]\s*翻译\s*[:：]/; // 手打漏了右括号
@@ -48,6 +50,19 @@ function splitTrans(body) {
 
 function yrcWords(rest) {
   const words = [];
+  // QRC：时间标记在词前，文本取两个标记之间
+  if (/^\(\d+,\d+/.test(rest.trim())) {
+    const marks = [];
+    QRC_TIME.lastIndex = 0;
+    let m;
+    while ((m = QRC_TIME.exec(rest))) marks.push({ start: m.index, end: QRC_TIME.lastIndex });
+    for (let i = 0; i < marks.length; i++) {
+      const next = i + 1 < marks.length ? marks[i + 1].start : rest.length;
+      const t = rest.slice(marks[i].end, next);
+      if (t.trim()) words.push(t);
+    }
+    return words;
+  }
   YRC_WORD.lastIndex = 0;
   let m;
   while ((m = YRC_WORD.exec(rest))) {
@@ -86,13 +101,15 @@ export function parseEditable(text) {
     const ym = line.match(YRC_LINE);
     if (ym) {
       const start = Number(ym[1]) / 1000;
-      const words = yrcWords(ym[3]);
+      const { text: body, trans } = splitTrans(ym[3]);
+      const words = yrcWords(body);
       if (words.length) {
-        rows.push({ kind: "yrc", raw: line, tags: `[${ym[1]},${ym[2]}]`, time: start,
-                    text: words.join(""), trans: "", canEditText: false, canTrans: true, owner: null });
-      } else if (ym[3].trim()) {
-        rows.push({ kind: "yrcraw", raw: line, tags: `[${ym[1]},${ym[2]}]`, time: start,
-                    text: ym[3].trim(), trans: "", canEditText: false, canTrans: false, owner: null });
+        rows.push({ kind: "yrc", raw: line, tags: `[${ym[1]},${ym[2]}]`, body, time: start,
+                    text: words.join(""), trans, inlineTrans: !!trans,
+                    canEditText: false, canTrans: true, owner: null });
+      } else if (body.trim()) {
+        rows.push({ kind: "yrcraw", raw: line, tags: `[${ym[1]},${ym[2]}]`, body, time: start,
+                    text: body.trim(), trans: "", canEditText: false, canTrans: false, owner: null });
       }
       continue;
     }
@@ -132,11 +149,19 @@ export function serializeEditable(rows) {
   const out = [];
   for (const row of rows) {
     if (row.kind === "trans") continue; // 由 owner 重新生成，不原样写回
-    if (row.kind === "meta" || row.kind === "yrc" || row.kind === "yrcraw") {
+    if (row.kind === "meta" || row.kind === "yrcraw") {
       out.push(row.raw);
-      // 逐词行的翻译写成紧随其后的 LRC 行：lyrics.js 会按起点把它挂回这一行
-      if (row.kind === "yrc" && cleanTrans(row.trans)) {
-        out.push(formatTag(row.time) + cleanTrans(row.trans));
+      continue;
+    }
+    if (row.kind === "yrc") {
+      const trans = cleanTrans(row.trans);
+      if (row.inlineTrans) {
+        // 原文件是行尾内联翻译：继续内联写回，保持原格式与时间轴
+        out.push(row.tags + row.body + (trans ? `（翻译：${trans}）` : ""));
+      } else {
+        out.push(row.raw);
+        // 逐词行的翻译写成紧随其后的 LRC 行：lyrics.js 会按起点把它挂回这一行
+        if (trans) out.push(formatTag(row.time) + trans);
       }
       continue;
     }

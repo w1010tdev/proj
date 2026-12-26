@@ -783,7 +783,7 @@ function addInfoBlock(parent, label, value) {
 // 歌词文件后缀决定大屏怎么解析：.yrc 逐词、.lrc 逐行
 function lyricKindLabel(file) {
   if (!file) return "无歌词";
-  return file.toLowerCase().endsWith(".yrc") ? "已关联 YRC（逐词）" : "已关联 LRC（逐行）";
+  return file.toLowerCase().endsWith(".yrc") ? "已关联 YRC（逐词）" : "已关联 LRC（自动识别逐行/逐词）";
 }
 
 function renderSongInspector(box, item, song) {
@@ -804,7 +804,7 @@ function renderSongInspector(box, item, song) {
     actions.push(["fa-eraser", "清歌词", "", () => clearLyrics(song)]);
   }
   actions.push(["fa-trash-can", "删除歌曲", "danger", () => deleteSongAsset(song)]);
-  box.append(buildAssetActions("这首歌", actions));
+  box.append(buildAssetActions("这首歌", actions, buildLyricOffset(song)));
 }
 
 function updateSlideName(slide, value) {
@@ -927,7 +927,7 @@ function renderSlideInspector(box, item, slide) {
 }
 
 // ---------- 素材操作：复制 / 删除页面，换 / 清歌词，删除歌曲 ----------
-function buildAssetActions(title, buttons) {
+function buildAssetActions(title, buttons, extra = null) {
   const section = el("div", "inspector-section");
   const head = el("div", "inspector-section-head");
   head.append(el("strong", null, title), el("span", null, "素材操作"));
@@ -939,8 +939,72 @@ function buildAssetActions(title, buttons) {
     button.onclick = onClick;
     row.append(button);
   }
-  section.append(head, row);
+  section.append(head);
+  if (extra) section.append(extra);
+  section.append(row);
   return section;
+}
+
+// 歌词延迟微调：±5s、0.05s 一档，拖动时实时发 WS，大屏原地重排不打断音乐。
+// 约定与服务端一致：正值 = 歌词延后（唱慢），负值 = 歌词提前（唱快）。
+function buildLyricOffset(song) {
+  const wrap = el("div", "lyric-offset");
+  const head = el("div", "lyric-offset-head");
+  const label = el("span", null, "歌词延迟微调");
+  const value = el("strong", "lyric-offset-value");
+  const reset = el("button", "mini-action");
+  reset.type = "button";
+  reset.textContent = "归零";
+  head.append(label, value, reset);
+
+  const slider = el("div", "slider slim");
+  slider.setAttribute("role", "slider");
+  slider.setAttribute("tabindex", "0");
+  slider.setAttribute("aria-label", "歌词延迟微调");
+  slider.setAttribute("aria-valuemin", "0");
+  slider.setAttribute("aria-valuemax", "100");
+  const track = el("div", "slider-track");
+  track.append(el("div", "slider-fill"));
+  slider.append(track, el("div", "slider-knob"));
+
+  const toOffset = (pct) => Math.round((pct * 10 - 5) * 20) / 20;
+  const toPct = (offset) => (Math.max(-5, Math.min(5, Number(offset) || 0)) + 5) / 10;
+  const fmt = (offset) => offset === 0
+    ? "0.00s（同步）"
+    : `${offset > 0 ? "+" : ""}${offset.toFixed(2)}s（歌词${offset > 0 ? "延后" : "提前"}）`;
+
+  let pending = 0, lastSent = 0;
+  const sendOffset = (offset) => {
+    song.lyricsOffset = offset;
+    value.textContent = fmt(offset);
+    slider.setAttribute("aria-valuetext", fmt(offset));
+    const doSend = () => {
+      lastSent = Date.now();
+      pending = 0;
+      ws.send({ type: "song.lyricsOffset", songId: song.id, offset });
+    };
+    clearTimeout(pending);
+    const elapsed = Date.now() - lastSent;
+    if (elapsed >= 60) doSend();
+    else pending = setTimeout(doSend, 60 - elapsed);
+  };
+
+  const control = bindSlider(slider, {
+    onInput: (pct) => sendOffset(toOffset(pct)),
+    onChange: (pct) => sendOffset(toOffset(pct)),
+  });
+  const initial = toOffset(toPct(song.lyricsOffset));
+  control.set(toPct(initial));
+  value.textContent = fmt(initial);
+  slider.setAttribute("aria-valuetext", fmt(initial));
+  reset.onclick = () => {
+    clearTimeout(pending);
+    lastSent = 0;
+    control.set(0.5);
+    sendOffset(0);
+  };
+  wrap.append(head, slider, el("p", "field-note", "向左拖动歌词提前，向右拖动歌词延后；大屏实时生效。"));
+  return wrap;
 }
 
 // 代码槽位（自定义 HTML 页）：从本地 .html 文件读入，省得手贴一大段

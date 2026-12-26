@@ -40,6 +40,7 @@ class ShowState:
                 song["file"] = s["file"]
                 song["title"] = s["title"]
                 song["artist"] = s["artist"]
+                song["lyricsOffset"] = float(s.get("lyricsOffset") or 0.0)
         slide = None
         if self.slide:
             slide = {"id": self.slide["id"], "name": self.slide["name"],

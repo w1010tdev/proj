@@ -27,9 +27,9 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 - **素材操作**：右侧检查器底部的「素材操作」区块是删除/复制页面、换/清歌词、删除歌曲的唯一前端入口（对应 `POST /api/slides/{id}/duplicate`、`DELETE /api/slides|songs/{id}`、`POST|DELETE /api/songs/{id}/lyrics`）。复制后立刻把副本插到当前页之后并选中（列表里看不见的页面等于不存在）；删除走 `uiDialog` 确认，文案里说明会连带移出导播列表、必要时退回待命屏。
 - **WS 协议**（`app.py handle()`）：
   - 客户端首条必须 `{"type":"hello","role":"admin"|"display"}`，默认 display；服务端回 restore 全量快照。
-  - 客户端→服务端：`song.play`、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{slideId,index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。`slide.highlight` 是**属性写入**（随时可发、带 `slideId`、写盘），`index` 越界或该页非 program 模板一律归 `-1`。
+  - 客户端→服务端：`song.play`、`song.lyricsOffset{songId,offset}`（歌词延迟微调，正=延后、负=提前，限幅 ±10s/0.05s 档，写 `songs.json`）、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{slideId,index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。`slide.highlight` 是**属性写入**（随时可发、带 `slideId`、写盘），`index` 越界或该页非 program 模板一律归 `-1`。
   - v2 的 `song.select`、`slide.apply`、`stage.tempSlide`、`playlist.auto`，以及旧熄屏/独立抽签/跳出恢复路径均已移除；未知 type 静默忽略。
-  - 服务端→客户端：`state`（reason: restore|play|pause|seek|volume|update|highlight|standby|playlist|playlist-config|timer|ended|error|progress|lyrics）。`progress` 只发给 admin，避免大屏被自己的快照回弹；`ended` 是一次性事件，服务端用「是否仍在 playing」的语义守卫，不用 seq；`lyrics` 只在歌词文件被替换、且这首歌正占着槽位时发，大屏据此重拉歌词并原地重排（不动音频、不回到开头）。
+  - 服务端→客户端：`state`（reason: restore|play|pause|seek|volume|update|highlight|standby|playlist|playlist-config|timer|ended|error|progress|lyrics|lyrics-offset）。`progress` 只发给 admin，避免大屏被自己的快照回弹；`ended` 是一次性事件，服务端用「是否仍在 playing」的语义守卫，不用 seq；`lyrics` 只在歌词文件被替换、且这首歌正占着槽位时发，大屏据此重拉歌词并原地重排（不动音频、不回到开头）；`lyrics-offset` 只重算焦点与扫色，不动音频也不重拉歌词。
 - **删除与运行时收敛**：`DELETE /api/slides|songs/{id}` 会连带移除播放列表引用；若删的正是上屏条目，`sync_playlist_runtime()` 把画面退回待命屏（`mode="idle"` + 清空 slide + 清队列游标 + 音乐压成 paused），随后由端点 `bump()` 并广播 `playlist-config`（管理台据此重拉列表）。**先广播判断、后清状态**：不要在 `sync_playlist_runtime()` 之后再用 `state.slide["id"] == sid` 判断是否上屏，那时状态已被清空。
 - 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`（上屏时由该页持久化属性带过来），store 中的 slide 才是属性的真身；未上屏的改动只写 store、不产生广播。
 - 播放列表 v3 在 `data/playlist.json`；整体 GET/PUT 之外支持 `/api/playlist/items` 插入/删除、`/api/playlist/pages` 原子新建页面并插入、`/api/playlist/order` 重排。v2 的 `autoPlay`/`duration` 在启动迁移时丢弃，但保留 item id、引用与顺序。
@@ -97,8 +97,9 @@ python -m py_compile app.py state.py store.py
 - **大屏 diff**：`buildSlide` 全量重建，`patchSlide` 增量更新；program 模板用标题 + 节目列表 key 决定是否重建；其余模板按 slot key 改 `textContent`；高亮只动 `.current/.dim`。
 - **歌词**：全部歌词行常驻一条 `.lyric-track`，每行按最大字号预排版，仅用 `transform: scale()` 换档，避免换行跳动；窗口缩放先无过渡重排再定位。
 - **歌词解析分层**：`lyrics.js`（大屏渲染用，会丢原始行）与 `lyrics-edit.js`（工作台编辑用，保留原始行）都是**纯函数模块**，`display.js` / `lyrics-tool.js` 只管 DOM 与请求。改解析规则要同时看这两处，并跑 `.workbuddy/probes/lyrics_unit.mjs` 与 `lyrics_edit_unit.mjs`（Node 直接 import，不需要起服务）。
-- **YRC 逐词**：行格式 `[起点ms,时长ms]词(偏移ms,时长ms)…`；词时间都落在行时长内按相对偏移，否则（且都不早于行起点）按 QRC 的绝对毫秒。翻译写成紧随其后的 `[mm:ss.xx]译文` 行，解析时按起点（±120ms、文本不同）挂回逐词行；LRC 仍是行内 `（翻译：…）`。逐词行原文与词时间绑定，工作台里只读。
-- **翻译行是原文的附属**：每一行都显示翻译，字号是原文的一半（26px vs 52px），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开（组内约 10px、组间约 40px）。行盒高度由 JS 锁定、内边距全档一致，切句不跳动。别把翻译调回 34px。
+- **YRC / QRC 逐词**：YRC 行格式 `[起点ms,时长ms]词(偏移ms,时长ms)…`；网易云导出的 `.lrc` 常见 QRC 形态 `[起点ms,时长ms](起点ms,时长ms,标记)词…`（时间标记在词前，第二个数字 > 起点时按绝对终点）。词时间都落在行时长内按相对偏移，否则按绝对毫秒。翻译可以是**行尾内联 `（翻译：…）`**，或紧随其后的 `[mm:ss.xx]译文` 行（按起点 ±120ms 挂回）；LRC 仍是行内 `（翻译：…）`。逐词行原文与词时间绑定，工作台里只读。
+- **歌词延迟微调**：按歌存 `songs.json` 的 `lyricsOffset`（秒），大屏用 `lyricTime() = audio.currentTime - lyricOffset` 取歌词时间轴——正值把歌词往后推，负值往前拉。管理台在选中音乐的「素材操作」里提供 ±5s 滑块，拖动实时发 WS，服务端写盘并 `emit("lyrics-offset")`。
+- **翻译行是原文的附属**：每一行都显示翻译，字号是原文的一半（26px vs 52px），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开（组内约 10px、组间约 40px）。行盒高度由 JS 锁定、内边距全档一致，切句不跳动。别把翻译调回 34px，也别去掉 `.lyric-trans` 的加深字色与半透明暖白底——大屏有游走光斑，浅色字会糊进背景。
 - **code 槽位**：`slots[].type === "code"` 时管理台给等宽、不换行的文本框并提供「从 .html 文件导入」；其余类型仍是 `text` / `textarea` / `list`。
 - **自定义 HTML 模板**：必须自带 `patch()`（通用路径会把槽位当纯文本写进 `textContent`），iframe 用 `sandbox="allow-scripts"`（不给同源权限，页面脚本碰不到宿主与接口，也用不了 `localStorage`），并返回 `destroy()` 清空 `srcdoc` 让页面里的定时器/音频停掉。
 - **模板清理**：模板 `build()` 如需定时器，返回 `{root,els,destroy}`；`templates.js` 的 `cleanupTemplate()` 调用当前 `destroy`。不要让 clock 这类模板自己维护全局计时器。

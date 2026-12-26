@@ -29,6 +29,9 @@ let pendingPlay = false;
 let loadedSongId = null;
 let lyricLyrics = { kind: "plain", lines: [] };
 let lyricIdx = -1; // 当前行索引（-1 = 尚未定位）
+let lyricOffset = 0; // 歌词相对音频偏移（秒）：正=延后，负=提前
+// 歌词时间轴 = 音乐播放位置 - 偏移。正值把歌词往后推（歌词慢于音乐），负值把歌词往前拉。
+const lyricTime = () => (audio ? audio.currentTime - lyricOffset : 0);
 let lyricRaf = 0; // 切句轮询句柄（rAF 读 currentTime，精度远高于 timeupdate）
 let lastSeq = 0;
 let audioEnded = false;
@@ -293,7 +296,7 @@ function applySweep() {
   if (!row) return;
   const lines = lyricLyrics.lines;
   const next = lyricIdx + 1 < lines.length ? lines[lyricIdx + 1].t : null;
-  const p = sweepProgress(lines[lyricIdx], next, audio.currentTime);
+  const p = sweepProgress(lines[lyricIdx], next, lyricTime());
   row.style.setProperty("--sweep", p.toFixed(4));
 }
 function sweepTick() {
@@ -306,7 +309,7 @@ function sweepTick() {
 // 暂停态 seek 由 timeupdate 调（后台拖进度条时歌词也得跟着走）。
 function syncLyricIndex() {
   if (!isTimed(lyricLyrics.kind) || !lyricRows.length) return;
-  const i = currentLyricIndex(audio.currentTime);
+  const i = currentLyricIndex(lyricTime());
   if (i !== lyricIdx) setLyricIndex(i);
 }
 
@@ -461,7 +464,7 @@ async function reloadLyrics(id) {
   const meta = await fetchSongData(id);
   if (loadedSongId !== id) return; // 等待期间已切歌：丢弃
   lyricLyrics = meta.lyrics;
-  lyricIdx = isTimed(lyricLyrics.kind) && audio ? currentLyricIndex(audio.currentTime) : 0;
+  lyricIdx = isTimed(lyricLyrics.kind) && audio ? currentLyricIndex(lyricTime()) : 0;
   renderLyricsUI();
 }
 
@@ -610,6 +613,7 @@ function showScreen(name) {
 function onState(reason, s) {
   st = s;
   lastSeq = s.seq;
+  lyricOffset = Number(s.song?.lyricsOffset) || 0;
   timerOffset = Date.now() - (s.timer?.now || Date.now());
   renderTimer();
   screens.song.classList.toggle("playing", s.song.status === "playing");
@@ -631,6 +635,10 @@ function onState(reason, s) {
     if (reason === "lyrics") {
       // 歌词文件被替换（翻译工作台保存 / 后台换歌词）：原地重排，不打断播放
       reloadLyrics(s.song.id);
+    } else if (reason === "lyrics-offset") {
+      // 延迟微调：只重算焦点与扫色，不动音频、不重拉歌词
+      syncLyricIndex();
+      applySweep();
     } else if (reason === "play") {
       if (audioEnded) { audioEnded = false; audio.currentTime = 0; }
       if (unlocked) audio.play().catch(() => {});
@@ -643,7 +651,7 @@ function onState(reason, s) {
         if (audio && loadedSongId === s.song.id) {
           try { audio.currentTime = s.song.position; } catch { /* 忽略 */ }
           // 跳转不做滚动过渡：直接落到目标行
-          if (isTimed(lyricLyrics.kind)) setLyricIndex(currentLyricIndex(audio.currentTime), false);
+          if (isTimed(lyricLyrics.kind)) setLyricIndex(currentLyricIndex(lyricTime()), false);
         }
       });
     } else if (reason === "volume") {

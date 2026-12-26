@@ -289,20 +289,28 @@ body {
    组间距离由行盒内边距拉开（见 `.lyric-line`），所以「原文 + 翻译」成对可读。
    旧版 34px 时翻译和下一句歌词几乎一样大，满屏 7~8 行分不清谁属于谁。 */
 .lyric-line .lyric-trans {
-  color: var(--ink-3);
+  /* 大屏有游走的金色/朱红光斑，原来的浅墨 #6A6055 + .78 在光斑上会糊进背景；
+     加深字色并垫一层半透明暖白底，让翻译在任何背景亮度下都读得清。 */
+  color: #453B32;
   font-size: calc(var(--u) * 1.3542); /* 26px @1920：原文 52px 的一半 */
   line-height: calc(var(--u) * 1.4583); /* 28px */
   letter-spacing: .03em;
-  opacity: .78;
-  transition: opacity .42s var(--ease-soft), color .42s var(--ease-soft);
+  opacity: .94;
+  padding: calc(var(--u) * .04) calc(var(--u) * .42);
+  border-radius: calc(var(--u) * .28);
+  background: rgba(255, 253, 248, .58);
+  text-shadow: 0 1px 0 rgba(255, 253, 248, .9);
+  transition: opacity .42s var(--ease-soft), color .42s var(--ease-soft),
+              background-color .42s var(--ease-soft);
   /* text-stroke 与 text-fill 都是继承属性，翻译行必须各自归零，
      否则会被 cur 行的着色层设置污染（透明填充会让翻译整行消失） */
   -webkit-text-stroke-width: 0;
   -webkit-text-fill-color: currentColor;
 }
 .lyric-line.cur .lyric-trans {
-  color: var(--gold-deep);
-  opacity: .95;
+  color: #785808;
+  opacity: 1;
+  background: rgba(255, 253, 248, .86);
 }
 .lyric-scroll {
   flex: 1;

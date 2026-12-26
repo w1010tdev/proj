@@ -188,6 +188,7 @@ POST   /api/slides/{id}/duplicate        复制页面
 DELETE /api/slides/{id} | /api/songs/{id} 连带移除播放列表引用
 POST   /api/songs/upload                 音频 + 可选 cover / lyric / title / artist
 POST   /api/songs/{id}/lyrics             换歌词（上传 .lrc / .yrc 文件）
+WS     song.lyricsOffset{songId,offset}   歌词延迟微调（±10s / 0.05s，写 songs.json，emit("lyrics-offset")）
 PUT    /api/songs/{id}/lyrics             直接写歌词文本（{text, ext?}，歌词工作台用）
 DELETE /api/songs/{id}/lyrics             清歌词
 GET    /lyrics                            歌词翻译工作台页面（静态）
@@ -200,7 +201,9 @@ WS     /ws                              首条必须 {"type":"hello","role":"adm
 ```
 
 `GET /api/slides/{sid}` **不存在**（405），单条读取用列表 + find。
-歌词三条写路径（上传 / 文本 / 清除）在歌词属于当前槽位时都会 `emit("lyrics")`，大屏据此重拉歌词并原地重排。
+歌词三条写路径（上传 / 文本 / 清除）在歌词属于当前槽位时都会 `emit("lyrics")`，大屏据此重拉歌词并原地重排；
+延迟微调走 `song.lyricsOffset` → `emit("lyrics-offset")`，只重算焦点和扫色，不重拉文件。`songs.json` 的 `lyricsOffset` 是歌曲属性，
+大屏 `lyricTime() = audio.currentTime - lyricsOffset`，正值延后歌词、负值提前歌词。
 
 ---
 
@@ -268,7 +271,8 @@ $PY .workbuddy/probes/trans_layout.py after   # 量几何 + 断言 + 截图（�
 - **编辑已上屏页面被回弹**：`localEdits` / `markLocalEdit` / `hasPendingEdit` 脏标记机制（`admin.js`）。原理：编辑已上屏页面时，大屏每 500ms 回传 progress 会让管理台收到全量 state，`syncSlideFromState` 若照单全收会用旧快照覆盖本地输入；`updateSlideSlots` 的 debounce 回调读的是 `slide.slots` **引用**，窗口内被覆盖就会把旧内容提交上去。服务端追上本地前不覆盖文本字段，只同步独立的高亮属性，1.5s 保险阀防永久阻塞。
 - **歌词**：前奏期 `lyricIdx = -1` 时第 0 行不能被标成 `near`；逐字扫色用 `background-clip:text` + `--sweep` / `--seg-from` / `--seg-to`，不要叠两层文字、不要加 `-webkit-text-stroke`；`reason="seek"` 刻意瞬时落位。
 - **歌词解析分两层**：`lyrics.js`（大屏渲染，丢原始行）和 `lyrics-edit.js`（工作台编辑，保留原始行）都是纯函数。改其中一层要确认另一层仍能读回对方写出的内容（`lyrics_edit_unit.mjs` 做的就是这件事）。
-- **翻译行是「原文的附属」**：每一行都显示翻译，字号是原文的一半（26px vs 52px，比下一句歌词的 30px 还小一档），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开——组内约 10px、组间约 40px。行盒高度由 JS 按当前档锁定、内边距对所有档位一致，所以切句时各行原文不会跳动。**别把翻译调回 34px**：那会和下一句歌词一样大，满屏 7~8 行分不清谁属于谁。
+- **翻译行是「原文的附属」**：每一行都显示翻译，字号是原文的一半（26px vs 52px，比下一句歌词的 30px 还小一档），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开——组内约 10px、组间约 40px。行盒高度由 JS 按当前档锁定、内边距对所有档位一致，所以切句时各行原文不会跳动。**别把翻译调回 34px**，也别去掉加深字色与半透明暖白底（大屏有游走光斑，浅色字会糊进背景）。
+- **逐词 LRC / QRC + 内联翻译**：网易云导出的 `.lrc` 常是 QRC（时间标记在词前 `(起点,时长,0)词`），行尾内联 `（翻译：…）`；`lyrics.js` 与 `lyrics-edit.js` 都要能解析并按原格式写回。
 - **自定义 HTML 页**：`slides/html.js` 必须自带 `patch()`；iframe 是 `sandbox="allow-scripts"`（无同源权限），`destroy()` 延后 400ms 清空 `srcdoc`，让旧根淡出动画走完再停掉页面脚本。
 
 ---

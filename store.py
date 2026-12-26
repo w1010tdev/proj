@@ -127,6 +127,8 @@ class Store:
         for s in self.slides:
             s.pop("versions", None)  # 版本存档已移除，清理旧数据
         self.songs: list[dict] = _load(DATA_DIR / "songs.json", [])
+        for s in self.songs:
+            s.setdefault("lyricsOffset", 0.0)  # 歌词相对音频的偏移（秒）：正=延后，负=提前
         playlist = _load(
             DATA_DIR / "playlist.json",
             {"version": 3, "items": []},
@@ -241,7 +243,8 @@ class Store:
                     f.write(chunk)
         song = {"id": sid, "file": fname, "cover": cover_name,
                 "title": (title or "").strip() or Path(upload.filename).stem,
-                "artist": (artist or "").strip(), "lyrics_file": lyric_name}
+                "artist": (artist or "").strip(), "lyrics_file": lyric_name,
+                "lyricsOffset": 0.0}
         self.songs.append(song)
         self._save_songs()
         return song
@@ -294,6 +297,16 @@ class Store:
             except OSError:
                 pass
         s["lyrics_file"] = name
+        self._save_songs()
+        return s
+
+    def set_song_lyrics_offset(self, sid: str, offset: float) -> Optional[dict]:
+        """歌词延迟微调（秒）：正=歌词延后，负=歌词提前；限幅 ±10s、精度 0.05s。"""
+        s = self.get_song(sid)
+        if not s:
+            return None
+        value = max(-10.0, min(10.0, float(offset)))
+        s["lyricsOffset"] = round(value * 20) / 20
         self._save_songs()
         return s
 
