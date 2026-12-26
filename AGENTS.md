@@ -99,7 +99,7 @@ python -m py_compile app.py state.py store.py
 - **歌词解析分层**：`lyrics.js`（大屏渲染用，会丢原始行）与 `lyrics-edit.js`（工作台编辑用，保留原始行）都是**纯函数模块**，`display.js` / `lyrics-tool.js` 只管 DOM 与请求。改解析规则要同时看这两处，并跑 `.workbuddy/probes/lyrics_unit.mjs` 与 `lyrics_edit_unit.mjs`（Node 直接 import，不需要起服务）。
 - **YRC / QRC 逐词**：YRC 行格式 `[起点ms,时长ms]词(偏移ms,时长ms)…`；网易云导出的 `.lrc` 常见 QRC 形态 `[起点ms,时长ms](起点ms,时长ms,标记)词…`（时间标记在词前，第二个数字 > 起点时按绝对终点）。词时间都落在行时长内按相对偏移，否则按绝对毫秒。翻译可以是**行尾内联 `（翻译：…）`**，或紧随其后的 `[mm:ss.xx]译文` 行（按起点 ±120ms 挂回）；LRC 仍是行内 `（翻译：…）`。逐词行原文与词时间绑定，工作台里只读。
 - **歌词延迟微调**：按歌存 `songs.json` 的 `lyricsOffset`（秒），大屏用 `lyricTime() = audio.currentTime - lyricOffset` 取歌词时间轴——正值把歌词往后推，负值往前拉。管理台在选中音乐的「素材操作」里提供 ±5s 滑块，拖动实时发 WS，服务端写盘并 `emit("lyrics-offset")`。
-- **翻译行是原文的附属**：每一行都显示翻译，字号 30px（原文 52px 的约六成），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开（组内约 10px、组间约 40px）。行盒高度由 JS 锁定、内边距全档一致，切句不跳动。别把翻译调回 34px，也别把字色调浅——大屏有游走光斑，浅色字会糊进背景（当前用深墨 #3B3229 / 当前行深鎏金 #6E4F08，不加底色块）。
+- **翻译行是原文的附属**：每一行都显示翻译，字号 40px（原文 52px 的约七成七，随 `.lyric-body` 档位一起缩放），紧贴原文；组间距离靠 `.lyric-line` 的 `padding-block`（.5u）拉开（组内约 10px、组间约 40px）。行盒高度由 JS 锁定、内边距全档一致，切句不跳动。别把翻译调回 34px，也别把字色调浅——大屏有游走光斑，浅色字会糊进背景（当前用深墨 #3B3229 / 当前行深鎏金 #6E4F08，不加底色块）。
 - **code 槽位**：`slots[].type === "code"` 时管理台给等宽、不换行的文本框并提供「从 .html 文件导入」；其余类型仍是 `text` / `textarea` / `list`。
 - **自定义 HTML 模板**：必须自带 `patch()`（通用路径会把槽位当纯文本写进 `textContent`），iframe 用 `sandbox="allow-scripts"`（不给同源权限，页面脚本碰不到宿主与接口，也用不了 `localStorage`），并返回 `destroy()` 清空 `srcdoc` 让页面里的定时器/音频停掉。
 - **模板清理**：模板 `build()` 如需定时器，返回 `{root,els,destroy}`；`templates.js` 的 `cleanupTemplate()` 调用当前 `destroy`。不要让 clock 这类模板自己维护全局计时器。
