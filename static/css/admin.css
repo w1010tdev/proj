@@ -1361,6 +1361,26 @@ textarea.input.code {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.upload-cover-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-muted);
+}
+.upload-cover-thumb {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--field);
+}
+.upload-cover-note { color: var(--ink-2); font-size: 9.5px; }
+.upload-hint { grid-column: 1 / -1; margin: -2px 0 0; }
 
 .drawer-mask { justify-content: flex-end; padding: 10px; }
 .tool-drawer {
@@ -1637,3 +1657,133 @@ textarea.input.code {
 @media (prefers-reduced-motion: reduce) {
   .playlist-row, .on-air-signal i { animation: none !important; }
 }
+
+/* ---------- 播放器模式与 AMLL 歌词样式 ---------- */
+.player-mode-row {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 247, 235, .13);
+}
+.player-mode-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 247, 235, .62);
+  font-size: 11px;
+}
+.player-mode-head strong { color: #FFF7EB; font-weight: 600; }
+.player-style-btn {
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 247, 235, .22);
+  border-radius: 999px;
+  color: rgba(255, 247, 235, .82);
+  background: rgba(255, 247, 235, .08);
+  font-size: 10px;
+  cursor: pointer;
+  transition: color .18s, border-color .18s, background .18s;
+}
+.player-style-btn:hover { color: #FFF7EB; border-color: var(--gold); background: rgba(215, 178, 67, .2); }
+.player-mode-slider { margin-top: 8px; }
+.player-mode-slider .slider-track { background: rgba(255, 255, 255, .18); }
+.player-mode-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1px;
+  color: rgba(255, 247, 235, .42);
+  font-size: 9.5px;
+}
+
+.player-style-note {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.65;
+}
+.player-style-section {
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.player-style-section:last-of-type { border-bottom: 0; }
+.player-style-section > h3 {
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.player-style-field { margin-top: 18px; }
+.player-style-section > .player-style-field:first-of-type { margin-top: 0; }
+.font-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.font-action {
+  flex: 1;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink-2);
+  background: var(--field);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: color .18s, border-color .18s, background .18s;
+}
+.font-action:hover { color: var(--ink); border-color: var(--gold); background: var(--panel-muted); }
+.local-font-panel {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+}
+.local-font-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 11px;
+}
+.local-font-list {
+  max-height: 168px;
+  overflow-y: auto;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.local-font-item {
+  width: 100%;
+  padding: 6px 9px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-2);
+  background: transparent;
+  font-size: 11px;
+  cursor: pointer;
+}
+.local-font-item:hover { color: var(--ink); border-color: var(--gold); background: var(--panel-muted); }
+.form-msg.error { color: var(--red); }
+.player-style-field > label,
+.player-style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+}
+.player-style-head strong { color: var(--red); font-variant-numeric: tabular-nums; }
+.player-style-field .input { width: 100%; }
+.player-style-field .slider-track { background: var(--line); }
+.player-style-field .slider-fill { background: var(--gold-deep); }
+.player-style-field .slider-knob { border-color: var(--gold-deep); }
+

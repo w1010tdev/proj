@@ -64,7 +64,8 @@ class ShowState:
             "running": active_index >= 0,
         }
         return {"seq": self.seq, "mode": self.mode, "song": song,
-                "slide": slide, "timer": timer, "playlist": playlist}
+                "slide": slide, "timer": timer, "playlist": playlist,
+                "player": store.player_config}
 
 
 class Hub:

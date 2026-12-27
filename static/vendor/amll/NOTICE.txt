@@ -1,0 +1,9 @@
+本目录固定了 Apple Music-like Lyrics (AMLL) 生态的本地离线模块，运行时不依赖外网：
+
+1. amll-core.bundle.mjs — @applemusic-like-lyrics/core v0.7.2
+   来源：https://www.npmjs.com/package/@applemusic-like-lyrics/core
+2. amll-ttml.bundle.mjs — @applemusic-like-lyrics/ttml v1.0.1（官方 TTML 歌词解析/序列化模块）
+   来源：https://www.npmjs.com/package/@applemusic-like-lyrics/ttml
+3. style.css — @applemusic-like-lyrics/core v0.7.2 样式
+
+以上模块均采用 AGPL-3.0-only 许可，许可全文见同目录 LICENSE.txt（可从 https://www.gnu.org/licenses/agpl-3.0.txt 获取）。

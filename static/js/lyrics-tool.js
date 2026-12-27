@@ -11,7 +11,7 @@ const el = (tag, cls, text) => {
   return node;
 };
 
-const KIND_LABEL = { yrc: "逐词 YRC", lrc: "逐行 LRC", plain: "纯文本" };
+const KIND_LABEL = { yrc: "逐词 YRC", lrc: "逐行 LRC", ttml: "逐词 TTML", plain: "纯文本" };
 
 let songs = [];
 let current = null; // { song, rows, kind, ext, dirty, encoding }
@@ -115,6 +115,11 @@ async function selectSong(id, { force = false } = {}) {
     const parsed = parseEditable(text);
     current.rows = parsed.rows;
     current.kind = parsed.kind;
+    if (lyricExt(song.lyrics_file) === ".ttml") {
+      // TTML 无损转成逐词 YRC / 逐行 LRC 后再编辑保存
+      current.ext = parsed.kind === "yrc" ? ".yrc" : ".lrc";
+      toast("TTML 已转为可编辑格式，保存后按新格式播放");
+    }
     current.encoding = encoding;
     renderEditor();
   } catch (error) {
@@ -208,7 +213,7 @@ function buildPastePanel() {
   const panel = el("div", "paste-panel");
   const area = el("textarea", "input");
   area.id = "paste-area";
-  area.placeholder = "把 LRC / YRC 整份贴进来，例如：\n[00:12.30]第一句\n[00:16.80]第二句";
+  area.placeholder = "把 LRC / YRC / TTML 整份贴进来，例如：\n[00:12.30]第一句\n[00:16.80]第二句";
   const foot = el("div", "paste-foot");
   foot.append(el("span", "hint", "载入后会替换编辑器里的内容（不会立刻写服务器，记得再点保存）。"));
   foot.append(button("fa-check", "载入到编辑器", "btn btn-ghost btn-sm", () => {

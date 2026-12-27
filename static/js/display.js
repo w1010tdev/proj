@@ -2,11 +2,13 @@
 import { connectWs } from "./ws.js";
 import { cleanupTemplate, renderTemplate, renderers } from "./templates.js";
 import { decodeLyricText, isTimed, parseLyrics, sweepProgress } from "./lyrics.js";
+import { createAmllPlayer } from "./amll-player.js";
 
 const $ = (id) => document.getElementById(id);
 
 const songTitle = $("song-title"), songArtist = $("song-artist");
 const stage = $("lyric-stage"), scrollEl = $("lyric-scroll");
+const amllBgHost = $("amll-bg-host"), amllLyricHost = $("amll-lyric-host");
 const coverWrap = $("cover-wrap"), coverImg = $("cover-img");
 const barFill = $("bar-fill"), tNow = $("t-now"), tTotal = $("t-total");
 const unlockEl = $("unlock");
@@ -28,6 +30,7 @@ let unlocked = false;
 let pendingPlay = false;
 let loadedSongId = null;
 let lyricLyrics = { kind: "plain", lines: [] };
+let lyricRaw = ""; // 原始歌词文本：AMLL 模式直接交给官方 TTML 解析器
 let lyricIdx = -1; // 当前行索引（-1 = 尚未定位）
 let lyricOffset = 0; // 歌词相对音频偏移（秒）：正=延后，负=提前
 // 歌词时间轴 = 音乐播放位置 - 偏移。正值把歌词往后推（歌词慢于音乐），负值把歌词往前拉。
@@ -39,6 +42,12 @@ let timerOffset = 0;
 let ws = null;
 
 let slideRoot = null, slideEls = null, slideKey = "";
+let amllMode = false;
+const amll = createAmllPlayer({
+  lyricHost: amllLyricHost,
+  bgHost: amllBgHost,
+  getTimeMs: () => lyricTime() * 1000,
+});
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -133,14 +142,18 @@ async function fetchSongData(id) {
     const r = await fetch(`/api/songs/${id}`);
     const s = await r.json();
     let lyrics = { kind: "plain", lines: [] };
+    let rawText = "";
     if (s.lyrics_file) {
       const lr = await fetch(`/media/lrcs/${s.lyrics_file}`);
       // 按字节取回再自己解码：中文歌词常见 GBK，直接 .text() 会变乱码
-      if (lr.ok) lyrics = parseLyrics(decodeLyricText(await lr.arrayBuffer()));
+      if (lr.ok) {
+        rawText = decodeLyricText(await lr.arrayBuffer());
+        lyrics = parseLyrics(rawText);
+      }
     }
-    return { lyrics, cover: s.cover || null };
+    return { lyrics, rawText, cover: s.cover || null };
   } catch {
-    return { lyrics: { kind: "plain", lines: [] }, cover: null };
+    return { lyrics: { kind: "plain", lines: [] }, rawText: "", cover: null };
   }
 }
 
@@ -291,7 +304,7 @@ function setLyricIndex(i, animate = true) {
 // 词间空档停住不硬推。计算全在 lyrics.js 的纯函数里，这里只负责写回 CSS 变量。
 let sweepRaf = 0;
 function applySweep() {
-  if (lyricIdx < 0 || !audio) return;
+  if (amllMode || lyricIdx < 0 || !audio) return;
   const row = lyricRows[lyricIdx];
   if (!row) return;
   const lines = lyricLyrics.lines;
@@ -308,14 +321,14 @@ function sweepTick() {
 // 把焦点行对齐到 audio.currentTime。播放中由 lyricTick 每帧调，
 // 暂停态 seek 由 timeupdate 调（后台拖进度条时歌词也得跟着走）。
 function syncLyricIndex() {
-  if (!isTimed(lyricLyrics.kind) || !lyricRows.length) return;
+  if (amllMode || !isTimed(lyricLyrics.kind) || !lyricRows.length) return;
   const i = currentLyricIndex(lyricTime());
   if (i !== lyricIdx) setLyricIndex(i);
 }
 
 function lyricTick() {
   lyricRaf = requestAnimationFrame(lyricTick);
-  if (!audio || audio.paused || !st || st.mode !== "song") return;
+  if (amllMode || !audio || audio.paused || !st || st.mode !== "song") return;
   syncLyricIndex();
 }
 
@@ -351,6 +364,7 @@ function setLyricIndexInstant(i) {
 function onTimeUpdate() {
   if (!audio || !st || st.mode !== "song") return;
   updateBar();
+  if (amllMode) return; // AMLL 自己逐帧按 audio.currentTime 定位，不需要旧轨道同步
   // 暂停态 seek 不会触发 lyricTick/sweepTick（两者都要求 !paused），
   // 但 timeupdate 一定会来：在这里补上，歌词焦点和扫色才跟得上后台拖动。
   syncLyricIndex();
@@ -365,7 +379,11 @@ function updateBar() {
   if (isFinite(d) && d > 0) tTotal.textContent = fmt(d);
 }
 
-function renderLyricsUI() {
+function renderLyricsUI(isSeek = true) {
+  if (amllMode) {
+    amll.setLyrics(lyricLyrics, isSeek, lyricRaw);
+    return;
+  }
   const lines = lyricLyrics.lines;
   if (lyricLyrics.kind === "plain" && lines.length) {
     stage.classList.add("hidden");
@@ -407,6 +425,7 @@ async function loadSong(s) {
     const meta = await fetchSongData(s.id);
     if (loadedSongId !== s.id) return; // 等待期间又切了歌：丢弃这份过期素材
     lyricLyrics = meta.lyrics;
+    lyricRaw = meta.rawText;
     setCover(meta.cover);
     // 换歌：重置到第一句（预览态：loaded 时不出声，歌词停在开头等播放）
     lyricIdx = 0;
@@ -446,6 +465,7 @@ async function loadSong(s) {
 }
 
 function setCover(name) {
+  amll.setCover(name ? `/media/covers/${name}` : null);
   if (name) {
     coverImg.src = `/media/covers/${name}`;
     coverImg.classList.remove("loaded");
@@ -464,8 +484,9 @@ async function reloadLyrics(id) {
   const meta = await fetchSongData(id);
   if (loadedSongId !== id) return; // 等待期间已切歌：丢弃
   lyricLyrics = meta.lyrics;
+  lyricRaw = meta.rawText;
   lyricIdx = isTimed(lyricLyrics.kind) && audio ? currentLyricIndex(lyricTime()) : 0;
-  renderLyricsUI();
+  renderLyricsUI(false);
 }
 
 function unloadSong() {
@@ -477,8 +498,10 @@ function unloadSong() {
   loadedSongId = null;
   audioEnded = false;
   lyricLyrics = { kind: "plain", lines: [] };
+  lyricRaw = "";
   lyricIdx = -1;
   renderLyricsUI();
+  amll.setCover(null);
   coverWrap.classList.add("hidden");
   coverImg.removeAttribute("src");
   songTitle.textContent = "未选择歌曲";
@@ -490,6 +513,7 @@ function unloadSong() {
 
 // 窗口尺寸变化（全屏切换/缩放）：重新居中，避免停在旧位置上
 window.addEventListener("resize", () => {
+  if (amllMode) return; // AMLL 自带 ResizeObserver 重排
   if (isTimed(lyricLyrics.kind) && lyricIdx >= 0) {
     const target = lyricIdx;
     sizeLyricRows();
@@ -602,9 +626,10 @@ function showScreen(name) {
   }
 
   activeScreen = name;
+  amll.setActive(name === "song" && !previewMode);
   // 新屏拿到真实尺寸后再定位歌词；隐藏期间量不到 offsetTop。
   requestAnimationFrame(() => {
-    if (name === "song" && isTimed(lyricLyrics.kind) && lyricIdx >= 0) {
+    if (name === "song" && !amllMode && isTimed(lyricLyrics.kind) && lyricIdx >= 0) {
       scrollLyricTo(lyricIdx, false);
     }
   });
@@ -613,6 +638,18 @@ function showScreen(name) {
 function onState(reason, s) {
   st = s;
   lastSeq = s.seq;
+  // 播放器外观先于音频同步应用：loadSong/renderLyricsUI 据此决定走哪套歌词渲染。
+  const wantAmll = s.player?.mode === "amll";
+  if (wantAmll !== amllMode) {
+    amllMode = wantAmll;
+    screens.song.classList.toggle("amll-mode", amllMode);
+    amllBgHost.classList.toggle("hidden", !amllMode);
+    amllLyricHost.classList.toggle("hidden", !amllMode);
+    amll.setEnabled(amllMode);
+    if (loadedSongId) renderLyricsUI(false); // 切换播放器时按当前模式重挂歌词
+  }
+  amll.applyConfig(s.player);
+  amll.setPlaying(s.song.status === "playing");
   lyricOffset = Number(s.song?.lyricsOffset) || 0;
   timerOffset = Date.now() - (s.timer?.now || Date.now());
   renderTimer();
@@ -647,6 +684,7 @@ function onState(reason, s) {
       // 待命会把服务端状态压成 paused，大屏必须跟着停，否则后台「已暂停」而现场还在出声
       audio.pause();
     } else if (reason === "seek") {
+      amll.notifySeek();
       waitMetadata().then(() => {
         if (audio && loadedSongId === s.song.id) {
           try { audio.currentTime = s.song.position; } catch { /* 忽略 */ }

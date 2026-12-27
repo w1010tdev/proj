@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import mimetypes
 import time
@@ -15,8 +16,10 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import fonts as font_lib
+from media_meta import read_audio_metadata_bytes
 from state import emit, hub, state
-from store import MEDIA_DIR, MEDIA_ROOT, store
+from store import ALLOWED_AUDIO, MEDIA_DIR, MEDIA_ROOT, store
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -27,6 +30,11 @@ STATIC = Path(__file__).resolve().parent / "static"
 # .flac 在部分 Windows 上没有注册表 MIME 映射（会退化成 application/octet-stream），
 # 显式登记，保证大屏 <audio> 拿到 audio/flac。
 mimetypes.add_type("audio/flac", ".flac")
+for _ext, _mime in ((".ttf", "font/ttf"), (".otf", "font/otf"),
+                    (".ttc", "font/collection"), (".woff", "font/woff"),
+                    (".woff2", "font/woff2")):
+    mimetypes.add_type(_mime, _ext)
+font_lib.ensure_dir()
 
 
 @asynccontextmanager
@@ -63,6 +71,10 @@ class SlidePatch(BaseModel):
 class LyricTextIn(BaseModel):
     text: str
     ext: Optional[str] = None  # 落盘扩展名（.lrc / .yrc）；留空则沿用现有歌词文件的格式
+
+
+class LocalFontIn(BaseModel):
+    family: str
 
 
 class PlaylistItemIn(BaseModel):
@@ -120,6 +132,41 @@ app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 @app.get("/api/state")
 async def api_state():
     return state.snapshot()
+
+
+@app.get("/api/player-config")
+async def api_player_config():
+    return store.player_config
+
+
+@app.get("/api/fonts")
+async def api_fonts():
+    """已上传到媒体目录的字体 + 控制台本机可用字体名。"""
+    return {"uploaded": font_lib.list_fonts(), "local": font_lib.list_local_fonts()}
+
+
+@app.post("/api/fonts/upload")
+async def api_font_upload(file: UploadFile = Form(...)):
+    try:
+        return font_lib.register_upload(await file.read(font_lib.MAX_FONT_SIZE + 1), file.filename or "")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/fonts/local")
+async def api_font_local(body: LocalFontIn):
+    """把控制台本机字体复制到媒体目录，供大屏通过 @font-face 加载。"""
+    try:
+        return font_lib.install_local(body.family)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/fonts/{fid}")
+async def api_font_delete(fid: str):
+    if not font_lib.delete_font(fid):
+        raise HTTPException(404, "字体不存在")
+    return {"ok": True}
 
 
 @app.get("/api/templates")
@@ -189,6 +236,23 @@ async def api_song(sid: str):
     if not s:
         raise HTTPException(404, "歌曲不存在")
     return s
+
+
+@app.post("/api/songs/probe")
+async def api_probe_audio(file: UploadFile = Form(...)):
+    """选歌时预读音频标签（标题/歌手/内嵌封面），不落盘，供表单自动填充。"""
+    ext = Path(file.filename or "x.mp3").suffix.lower()
+    if ext not in ALLOWED_AUDIO:
+        raise HTTPException(400, f"不支持的音频格式 {ext}")
+    meta = read_audio_metadata_bytes(await file.read(64 * 1024 * 1024), ext)
+    cover = None
+    if meta["cover"]:
+        cov_ext, blob = meta["cover"]
+        mime = {".jpg": "image/jpeg", ".png": "image/png",
+                ".webp": "image/webp", ".gif": "image/gif"}.get(cov_ext, "image/jpeg")
+        cover = f"data:{mime};base64,{base64.b64encode(blob).decode('ascii')}"
+    return {"title": meta["title"], "artist": meta["artist"],
+            "cover": cover, "coverExt": meta["cover"][0] if meta["cover"] else None}
 
 
 @app.post("/api/songs/upload")
@@ -640,6 +704,14 @@ async def handle(msg: dict) -> None:
         state.song["status"] = "stopped"
         state.bump()
         await emit("error")
+
+    elif t == "player.config":
+        patch = msg.get("config")
+        if not isinstance(patch, dict):
+            return
+        store.update_player_config(patch)
+        state.bump()
+        await emit("player-config")
 
 
 @app.websocket("/ws")

@@ -366,6 +366,121 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- AMLL 播放器（大屏） ---------- */
+/* 背景完全由 AMLL BackgroundRender 的 WebGL 流动渐变渲染；
+   底色仅作 WebGL 不可用时的兜底，不再叠加封面模糊层。 */
+.amll-bg-host {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 28% 45%, #3B271C 0%, #1D1411 62%, #100C0B 100%);
+}
+.amll-bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+.amll-lyric-host {
+  --amll-lp-color: #FFF7EB;
+  width: min(var(--amll-lyric-width), 100%);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: #FFF7EB;
+  font-weight: var(--amll-lp-font-weight);
+  z-index: 1;
+}
+#screen-song.amll-mode {
+  /* 这些变量只在此处给默认值，不在 .amll-lyric-host 上重复声明，
+     否则元素自身的声明会盖掉 JS 写到父级 #screen-song 的动态配置。 */
+  --amll-lp-font-size: 48px;
+  --amll-lp-font-weight: 600;
+  --amll-lp-width: 100%;
+  --amll-lyric-width: 720px;
+  --amll-info-font-family: inherit;
+  --amll-info-font-size: 40px;
+  --amll-info-font-weight: 700;
+  /* 歌词宽度由控制台以 px 指定；按「封面宽 + 歌词宽」反推三处等距间隔：
+     左边框↔封面、封面↔歌词、歌词↔右边框，三者恒相等。 */
+  --amll-cover-size: min(23vw, 42vh);
+  --amll-lyric-w: min(var(--amll-lyric-width), calc(100% - var(--amll-cover-size) - 24px));
+  --amll-gap: max(0px, calc((100% - var(--amll-cover-size) - var(--amll-lyric-w)) / 3));
+  display: grid;
+  grid-template-columns:
+    var(--amll-gap) var(--amll-cover-size) var(--amll-gap)
+    var(--amll-lyric-w) var(--amll-gap);
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  justify-items: center;
+  color: #FFF7EB;
+  background: #1A1310;
+  padding: 0;
+}
+/* 屏幕上下不做固定模糊带/遮罩 fading：焦外渐变由 AMLL 逐行距离模糊自行完成 */
+#screen-song.amll-mode::before,
+#screen-song.amll-mode::after { display: none; }
+#screen-song.amll-mode .song-body { display: contents; }
+#screen-song.amll-mode .cover-wrap {
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  margin-bottom: calc(var(--u) * 2.2);
+}
+#screen-song.amll-mode .cover-wrap img {
+  border: 2px solid rgba(255, 255, 255, .86);
+  border-radius: calc(var(--u) * .5);
+}
+#screen-song.amll-mode .song-head {
+  grid-column: 2;
+  grid-row: 2;
+  margin-top: 0;
+  width: 100%;
+  text-align: center;
+}
+#screen-song.amll-mode .song-head h1 {
+  font-family: var(--amll-info-font-family);
+  font-size: var(--amll-info-font-size);
+  font-weight: var(--amll-info-font-weight);
+  color: #FFF7EB;
+  letter-spacing: .02em;
+  text-shadow: none;
+  overflow-wrap: anywhere;
+}
+#screen-song.amll-mode .song-head p {
+  font-family: var(--amll-info-font-family);
+  font-size: calc(var(--amll-info-font-size) * .55);
+  font-weight: var(--amll-info-font-weight);
+  color: rgba(255, 247, 235, .62);
+  letter-spacing: .04em;
+  margin-top: calc(var(--u) * .5);
+}
+#screen-song.amll-mode .song-foot {
+  grid-column: 2;
+  grid-row: 3;
+  width: 80%;
+  margin-top: calc(var(--u) * 2.4);
+  padding: 0 0 calc(var(--u) * 1.2);
+  color: rgba(255, 247, 235, .66);
+}
+#screen-song.amll-mode .bar { background: rgba(255, 255, 255, .26); }
+#screen-song.amll-mode .bar-fill { background: #FFF7EB; }
+#screen-song.amll-mode .t { color: rgba(255, 247, 235, .66); }
+#screen-song.amll-mode .lyric-stage,
+#screen-song.amll-mode .lyric-scroll { display: none; }
+#screen-song.amll-mode .amll-lyric-host {
+  /* 绝对定位使歌词组件占满整屏高度，水平位置由三等距公式确定 */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--amll-gap) * 2 + var(--amll-cover-size));
+  width: var(--amll-lyric-w);
+  height: 100%;
+}
+
 /* ---------- 待命屏 ---------- */
 .idle-inner {
   position: relative;
