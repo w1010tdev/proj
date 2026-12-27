@@ -11,6 +11,11 @@
 //                只读；翻译可内联「（翻译：…）」，也可写成紧随其后的 LRC 行）
 //         yrcraw [起点ms,时长ms]文本 —— 没有逐词时间的怪行（只读）
 //         trans  被判定为某条 yrc 行翻译的独立行（写回时由 owner 重新生成）
+//
+// TTML 上传后在翻译工作台载入时会被转成 YRC（逐词）/ LRC（逐行）行模型，
+// 保留逐词时间与翻译，保存后按对应格式写回，不破坏对拍。
+
+import { parseTtml } from "./lyrics.js";
 
 const LRC_TAG = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const YRC_LINE = /^\[(\d+),(\d+)\](.*)$/;
@@ -88,9 +93,45 @@ function attachOwners(rows) {
   });
 }
 
-export function parseEditable(text) {
+// TTML → 可编辑行模型：逐词时间转 YRC，整行时间转 LRC，翻译用行尾内联括号
+function parseEditableTtml(text) {
+  const parsed = parseTtml(text);
   const rows = [];
-  for (const raw of String(text ?? "").replace(/^\uFEFF/, "").split(/\r?\n/)) {
+  for (const line of parsed.lines) {
+    if (line.t < 0) {
+      rows.push({ kind: "plain", raw: line.text, tags: "", time: null, text: line.text,
+                  trans: "", canEditText: true, canTrans: false, owner: null });
+      continue;
+    }
+    const start = Math.round(line.t * 1000);
+    const end = line.end != null ? Math.round(line.end * 1000) : start + 4000;
+    const trans = line.trans || "";
+    if (line.words && line.words.length) {
+      const tags = `[${start},${Math.max(1, end - start)}]`;
+      const body = line.words.map((w) => {
+        const off = Math.max(0, Math.round(w.t0 * 1000) - start);
+        const dur = Math.max(1, Math.round((Math.max(w.t1, w.t0) - w.t0) * 1000));
+        const word = w.text.replace(/[()]/g, (c) => (c === "(" ? "（" : "）"));
+        return `${word}(${off},${dur})`;
+      }).join("");
+      rows.push({ kind: "yrc", raw: tags + body + (trans ? `（翻译：${trans}）` : ""),
+                  tags, body, time: start / 1000, text: line.text, trans,
+                  inlineTrans: true, canEditText: false, canTrans: true, owner: null });
+    } else {
+      const tags = formatTag(line.t);
+      rows.push({ kind: "lrc", raw: tags + line.text + (trans ? `（翻译：${trans}）` : ""),
+                  tags, time: line.t, text: line.text, trans,
+                  canEditText: true, canTrans: true, owner: null });
+    }
+  }
+  return { kind: rows.some((r) => r.kind === "yrc") ? "yrc" : "lrc", rows };
+}
+
+export function parseEditable(text) {
+  const src = String(text ?? "").replace(/^\uFEFF/, "");
+  if (/<tt\b|<ttml\b/i.test(src.slice(0, 4000))) return parseEditableTtml(src);
+  const rows = [];
+  for (const raw of src.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue; // 空行不保留，写回时统一行距
     if (META_LINE.test(line) || JSON_LINE.test(line)) {

@@ -1,14 +1,18 @@
 """数据持久化：版式（内置只读）、幻灯片库、歌曲库。"""
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Optional
 
 from fastapi import UploadFile
+
+from media_meta import read_audio_metadata
 
 log = logging.getLogger("party")
 
@@ -21,9 +25,10 @@ LRC_DIR = MEDIA_ROOT / "lrcs"
 
 ALLOWED_AUDIO = {".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac"}
 ALLOWED_COVER = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-# .lrc = 逐行时间；.yrc = 逐词时间（网易云 YRC / QQ QRC）。解析在 static/js/lyrics.js。
-ALLOWED_LRC = {".lrc", ".yrc"}
-LYRIC_HINT = "歌词仅支持 .lrc / .yrc 文件"
+# .lrc = 逐行时间；.yrc = 逐词时间（网易云 YRC / QQ QRC）；.ttml = Apple Music / AMLL 逐词 XML。
+# 解析在 static/js/lyrics.js。
+ALLOWED_LRC = {".lrc", ".yrc", ".ttml"}
+LYRIC_HINT = "歌词仅支持 .lrc / .yrc / .ttml 文件"
 
 # 「自定义 HTML」页的出厂内容：一段能直接跑通的最小示例，方便照着改。
 DEFAULT_HTML = """<!doctype html>
@@ -84,6 +89,38 @@ DEFAULT_TEMPLATES = [
     ]},
 ]  # 内置版式以代码为准，启动时增量合并进 templates.json
 
+# 歌曲播放器配置（data/settings.json）：mode 控制经典 / AMLL 外观，
+# amll 控制 AMLL 歌词/左侧歌曲信息的字体、字号、字重、宽度与当前行位置。
+_DEFAULT_FONT = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'
+DEFAULT_PLAYER_CONFIG = {
+    "mode": "classic",
+    "amll": {
+        "fontFamily": _DEFAULT_FONT,
+        "fontSize": 48,
+        "fontWeight": 600,
+        "width": 720,         # 歌词宽度（px，300–4000）
+        "alignPos": 50,       # 正在播放行高度：0% 最顶，100% 最底
+        "infoFontFamily": _DEFAULT_FONT,
+        "infoFontSize": 40,   # 左侧歌名字号（歌手按 0.55 倍缩放）
+        "infoFontWeight": 700,
+        "renderScale": 50,    # AMLL 流动背景渲染精度（%，相对 devicePixelRatio）
+        "fps": 30,            # AMLL 流动背景最大帧率
+        "blurIntensity": 70,  # 歌词焦外模糊强度（0–100%，0 关闭、100 最强）
+    },
+}
+FONT_SAFE = re.compile(r"^[\w\s,\-\"']+$")
+AMLL_RANGES = (
+    ("fontSize", 24, 96),
+    ("fontWeight", 100, 900),
+    ("width", 300, 4000),
+    ("alignPos", 0, 100),
+    ("infoFontSize", 20, 80),
+    ("infoFontWeight", 100, 900),
+    ("renderScale", 25, 150),
+    ("fps", 15, 120),
+    ("blurIntensity", 0, 100),
+)
+
 
 def _load(path: Path, default):
     try:
@@ -140,6 +177,49 @@ class Store:
         )
         if playlist != self.playlist:
             _save(DATA_DIR / "playlist.json", self.playlist)
+        self.player_config = self._normalize_player_config(
+            _load(DATA_DIR / "settings.json", {})
+        )
+        _save(DATA_DIR / "settings.json", self.player_config)
+
+    # ---------- 播放器配置 ----------
+    def _normalize_player_config(self, raw: dict,
+                                 base: Optional[dict] = None) -> dict:
+        base = base or DEFAULT_PLAYER_CONFIG
+        cfg = {
+            "mode": base["mode"],
+            "amll": dict(base["amll"]),
+        }
+        if not isinstance(raw, dict):
+            return cfg
+        if raw.get("mode") in ("classic", "amll"):
+            cfg["mode"] = raw["mode"]
+        amll = raw.get("amll")
+        if isinstance(amll, dict):
+            for key in ("fontFamily", "infoFontFamily"):
+                font = amll.get(key)
+                if isinstance(font, str) and 1 <= len(font) <= 160 and FONT_SAFE.match(font):
+                    cfg["amll"][key] = font.strip()
+            for key, lo, hi in AMLL_RANGES:
+                try:
+                    v = int(amll[key])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                # 旧百分比配置（30–80）迁移成 px：30→300，80→800
+                if key == "width" and 0 < v < 300:
+                    v *= 10
+                cfg["amll"][key] = max(lo, min(hi, v))
+        return cfg
+
+    def update_player_config(self, patch: dict) -> dict:
+        """合并控制台的播放器设置并写盘；只接受白名单字段与合法范围。"""
+        merged = {
+            "mode": patch.get("mode", self.player_config["mode"]),
+            "amll": {**self.player_config["amll"], **(patch.get("amll") or {})},
+        }
+        self.player_config = self._normalize_player_config(merged, base=self.player_config)
+        _save(DATA_DIR / "settings.json", self.player_config)
+        return self.player_config
 
     # ---------- 版式 ----------
     def get_template(self, tid: str) -> Optional[dict]:
@@ -209,6 +289,22 @@ class Store:
     def get_song(self, sid: str) -> Optional[dict]:
         return next((s for s in self.songs if s["id"] == sid), None)
 
+    def _lyrics_basic_info(self, path: Path) -> tuple[Optional[str], Optional[str]]:
+        """TTML 的 <ttm:title> / <ttm:artist> 作为音频标签之后的兜底。"""
+        try:
+            text = path.read_bytes()[:16384].decode("utf-8", "replace")
+        except OSError:
+            return None, None
+
+        def pick(tag: str) -> Optional[str]:
+            m = re.search(
+                rf"<(?:ttm:)?{tag}\b[^>]*>([\s\S]*?)</(?:ttm:)?{tag}>", text, re.I)
+            if not m:
+                return None
+            return html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() or None
+
+        return pick("title"), pick("artist")
+
     async def add_song(self, upload: UploadFile, cover: Optional[UploadFile] = None,
                        title: Optional[str] = None, artist: Optional[str] = None,
                        lyric: Optional[UploadFile] = None) -> dict:
@@ -220,31 +316,44 @@ class Store:
             cover_ext = Path(cover.filename).suffix.lower()
             if cover_ext not in ALLOWED_COVER:
                 raise ValueError(f"不支持的封面格式 {cover_ext}，支持: " + " / ".join(sorted(ALLOWED_COVER)))
+        lrc_ext = None
+        if lyric and lyric.filename:
+            lrc_ext = Path(lyric.filename).suffix.lower()
+            if lrc_ext not in ALLOWED_LRC:
+                raise ValueError(LYRIC_HINT)
         sid = new_id("s")
         fname = f"{sid}{ext}"
         dest = MEDIA_DIR / fname
         with dest.open("wb") as f:
             while chunk := await upload.read(1024 * 1024):
                 f.write(chunk)
+        # 手填 > 音频标签 > TTML 元数据 > 文件名；手填永远优先
+        meta = read_audio_metadata(dest)
+        lyric_name = None
+        lrc_title = lrc_artist = None
+        if lrc_ext:
+            lyric_name = f"{sid}{lrc_ext}"  # 保留扩展名：大屏据此知道是逐行还是逐词
+            with (LRC_DIR / lyric_name).open("wb") as f:
+                while chunk := await lyric.read(1024 * 1024):
+                    f.write(chunk)
+            if lrc_ext == ".ttml":
+                lrc_title, lrc_artist = self._lyrics_basic_info(LRC_DIR / lyric_name)
         cover_name = None
         if cover_ext:
             cover_name = f"{sid}{cover_ext}"
             with (COVER_DIR / cover_name).open("wb") as f:
                 while chunk := await cover.read(1024 * 1024):
                     f.write(chunk)
-        lyric_name = None
-        if lyric and lyric.filename:
-            lrc_ext = Path(lyric.filename).suffix.lower()
-            if lrc_ext not in ALLOWED_LRC:
-                raise ValueError(LYRIC_HINT)
-            lyric_name = f"{sid}{lrc_ext}"  # 保留扩展名：大屏据此知道是逐行还是逐词
-            with (LRC_DIR / lyric_name).open("wb") as f:
-                while chunk := await lyric.read(1024 * 1024):
-                    f.write(chunk)
+        elif meta["cover"]:
+            cov_ext, cov_bytes = meta["cover"]
+            if cov_ext in ALLOWED_COVER:
+                cover_name = f"{sid}{cov_ext}"
+                (COVER_DIR / cover_name).write_bytes(cov_bytes)
         song = {"id": sid, "file": fname, "cover": cover_name,
-                "title": (title or "").strip() or Path(upload.filename).stem,
-                "artist": (artist or "").strip(), "lyrics_file": lyric_name,
-                "lyricsOffset": 0.0}
+                "title": (title or "").strip() or meta["title"] or lrc_title
+                         or Path(upload.filename).stem,
+                "artist": (artist or "").strip() or meta["artist"] or lrc_artist or "",
+                "lyrics_file": lyric_name, "lyricsOffset": 0.0}
         self.songs.append(song)
         self._save_songs()
         return song

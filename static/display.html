@@ -7,10 +7,12 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/css/base.css">
 <link rel="stylesheet" href="/static/css/display.css">
+<link rel="stylesheet" href="/static/vendor/amll/style.css">
 </head>
 <body>
 <div id="app">
   <section id="screen-song" class="screen hidden">
+    <div id="amll-bg-host" class="amll-bg-host hidden" aria-hidden="true"></div>
     <header class="song-head">
       <h1 id="song-title"></h1>
       <p id="song-artist"></p>
@@ -21,6 +23,7 @@
       </div>
       <div class="lyric-stage" id="lyric-stage"></div>
       <div class="lyric-scroll hidden" id="lyric-scroll"></div>
+      <div class="amll-lyric-host hidden" id="amll-lyric-host"></div>
     </div>
     <footer class="song-foot">
       <span class="t" id="t-now">0:00</span>

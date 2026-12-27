@@ -27,11 +27,11 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 - **素材操作**：右侧检查器底部的「素材操作」区块是删除/复制页面、换/清歌词、删除歌曲的唯一前端入口（对应 `POST /api/slides/{id}/duplicate`、`DELETE /api/slides|songs/{id}`、`POST|DELETE /api/songs/{id}/lyrics`）。复制后立刻把副本插到当前页之后并选中（列表里看不见的页面等于不存在）；删除走 `uiDialog` 确认，文案里说明会连带移出导播列表、必要时退回待命屏。
 - **WS 协议**（`app.py handle()`）：
   - 客户端首条必须 `{"type":"hello","role":"admin"|"display"}`，默认 display；服务端回 restore 全量快照。
-  - 客户端→服务端：`song.play`、`song.lyricsOffset{songId,offset}`（歌词延迟微调，正=延后、负=提前，限幅 ±10s/0.05s 档，写 `songs.json`）、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{slideId,index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。`slide.highlight` 是**属性写入**（随时可发、带 `slideId`、写盘），`index` 越界或该页非 program 模板一律归 `-1`。
+  - 客户端→服务端：`song.play`、`song.lyricsOffset{songId,offset}`（歌词延迟微调，正=延后、负=提前，限幅 ±10s/0.05s 档，写 `songs.json`）、`song.pause`、`song.seek{t}`、`song.volume{v}`、`slide.update{slideId,name?,slots?}`、`slide.highlight{slideId,index}`、`stage.prev`、`stage.next`、`stage.standby`、`playlist.activate{itemId}`、`timer.*`、`song.progress{id,seq,position,duration,ended}`、`song.error{id}`、`player.config{config}`（播放器模式与 AMLL 歌词/左侧歌曲信息的字体、字号、字重、宽度、当前行位置，写 `data/settings.json`；`width` 单位为 px，300–4000，旧百分比配置启动时自动 ×10 迁移；另有流动背景 `renderScale`（25–150%，相对 devicePixelRatio）、`fps`（15–120）与歌词焦外模糊 `blurIntensity`（0–100%，默认 70））。进度/错误回传必须带 `id`，服务端按 `state.song["id"]` 校验，切歌后的迟到回传直接丢弃。`slide.highlight` 是**属性写入**（随时可发、带 `slideId`、写盘），`index` 越界或该页非 program 模板一律归 `-1`。
   - v2 的 `song.select`、`slide.apply`、`stage.tempSlide`、`playlist.auto`，以及旧熄屏/独立抽签/跳出恢复路径均已移除；未知 type 静默忽略。
-  - 服务端→客户端：`state`（reason: restore|play|pause|seek|volume|update|highlight|standby|playlist|playlist-config|timer|ended|error|progress|lyrics|lyrics-offset）。`progress` 只发给 admin，避免大屏被自己的快照回弹；`ended` 是一次性事件，服务端用「是否仍在 playing」的语义守卫，不用 seq；`lyrics` 只在歌词文件被替换、且这首歌正占着槽位时发，大屏据此重拉歌词并原地重排（不动音频、不回到开头）；`lyrics-offset` 只重算焦点与扫色，不动音频也不重拉歌词。
+  - 服务端→客户端：`state`（reason: restore|play|pause|seek|volume|update|highlight|standby|playlist|playlist-config|timer|ended|error|progress|lyrics|lyrics-offset|player-config）。`progress` 只发给 admin，避免大屏被自己的快照回弹；`ended` 是一次性事件，服务端用「是否仍在 playing」的语义守卫，不用 seq；`lyrics` 只在歌词文件被替换、且这首歌正占着槽位时发，大屏据此重拉歌词并原地重排（不动音频、不回到开头）；`lyrics-offset` 只重算焦点与扫色，不动音频也不重拉歌词。
 - **删除与运行时收敛**：`DELETE /api/slides|songs/{id}` 会连带移除播放列表引用；若删的正是上屏条目，`sync_playlist_runtime()` 把画面退回待命屏（`mode="idle"` + 清空 slide + 清队列游标 + 音乐压成 paused），随后由端点 `bump()` 并广播 `playlist-config`（管理台据此重拉列表）。**先广播判断、后清状态**：不要在 `sync_playlist_runtime()` 之后再用 `state.slide["id"] == sid` 判断是否上屏，那时状态已被清空。
-- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`（上屏时由该页持久化属性带过来），store 中的 slide 才是属性的真身；未上屏的改动只写 store、不产生广播。
+- 视图模型（snapshot）：`{seq, mode:"song"|"slide"|"idle", timer:{…}, playlist:{activeId,index,total,running}, song:{…}, slide:{…}|null, player:{mode,amll:{fontFamily,fontSize,fontWeight,width,alignPos,infoFontFamily,infoFontSize,infoFontWeight}}}`。倒计时用 `endsAt` 与服务端 `now` 校正本地时钟，不逐秒广播。snapshot 的 `highlight` 来自 `state.highlight`（上屏时由该页持久化属性带过来），store 中的 slide 才是属性的真身；未上屏的改动只写 store、不产生广播。
 - 播放列表 v3 在 `data/playlist.json`；整体 GET/PUT 之外支持 `/api/playlist/items` 插入/删除、`/api/playlist/pages` 原子新建页面并插入、`/api/playlist/order` 重排。v2 的 `autoPlay`/`duration` 在启动迁移时丢弃，但保留 item id、引用与顺序。
 - 随机抽人已并入幻灯片模板：名单、当前结果、已抽名单分别存在 slide slots 的 `participants`、`winner`、`drawn` 中；`winner`/`drawn` 由右侧抽取控制维护，不显示为普通编辑字段。
 
@@ -41,18 +41,22 @@ admin preview iframe               ◄── postMessage（本机选中项预览
 |---|---|
 | `app.py` | FastAPI 入口：REST 路由、WS handler、静态挂载、计时任务 |
 | `state.py` | `ShowState`（内存事实源）+ `Hub`（WS 连接/定向广播）+ `emit()` |
-| `store.py` | `Store`：JSON 原子读写、id 生成、上传落盘、内置版式、播放列表 v3 |
-| `data/` | `slides.json`、`songs.json`、`templates.json`、`playlist.json` |
-| `media/` | `songs/`、`covers/`、`lrcs/`，文件名 = 歌曲 id + 扩展名 |
+| `store.py` | `Store`：JSON 原子读写、id 生成、上传落盘、音频标签自动填充、内置版式、播放列表 v3 |
+| `media_meta.py` | 纯标准库音频标签解析：ID3v2 / MP4(ilst) / FLAC / Ogg / WAV 的标题、歌手、内嵌封面 |
+| `fonts.py` | 纯标准库字体管理：上传字体落盘、Windows 本机字体探测与复制（保证 display 端无该字体也能通过 `@font-face` 显示） |
+| `data/` | `slides.json`、`songs.json`、`templates.json`、`playlist.json`、`settings.json`（播放器配置）、`fonts.json`（字体索引） |
+| `media/` | `songs/`、`covers/`、`lrcs/`、`fonts/`（上传/本机字体文件，文件名 = 字体 id + 扩展名） |
 | `static/` | `admin.html` / `display.html` + `css/` + `js/` |
 | `static/js/slides/` | 模板注册表与单模板模块；clock 自带 `destroy()` |
 | `static/js/templates.js` | 模板运行时：`renderTemplate()` 建页、`cleanupTemplate()` 清理 |
 | `static/js/slide-thumbs.js` | 管理台静态缩略图，只读 `thumbnailKinds`，不执行模板 `build()` |
-| `static/js/lyrics.js` | 歌词解析纯函数：LRC / YRC（逐词，兼容 QRC 绝对毫秒）/ 纯文本、`sweepProgress()`、编码兜底（UTF-8→GBK） |
+| `static/js/lyrics.js` | 歌词解析纯函数：LRC / YRC（逐词，兼容 QRC 绝对毫秒）/ TTML（逐词 XML）/ 纯文本、`sweepProgress()`、编码兜底（UTF-8→GBK） |
 | `samples/lyrics/` | 两份带翻译的示例歌词（逐行 `.lrc` / 逐词 `.yrc`），可直接上传或粘贴进 `/lyrics` 工作台 |
 | `static/js/lyrics-edit.js` | 歌词工作台的编辑模型：按原始行保留一切，只替换原文/翻译，写回仍能被 `lyrics.js` 识别 |
 | `static/lyrics.html` + `static/js/lyrics-tool.js` + `static/css/lyrics.css` | 独立页面 `/lyrics`：逐行填翻译、保存写回服务器、导出文件 |
 | `static/js/slides/html.js` | 「自定义 HTML」模板：沙盒 iframe（`sandbox="allow-scripts"`）+ 自带 `patch` / `destroy` |
+| `static/js/amll-player.js` | AMLL v0.7.2 歌词与流动背景封装：按需动态加载本地 bundle；**TTML 直接交给官方 `@applemusic-like-lyrics/ttml` 的 `parseTTML()`**（保留 `<span>` 间空格与逐词时间轴，不经过 `lyrics.js` 自写解析），LRC/YRC/纯文本仍由 `lyrics.js` 行模型转成 `LyricLine[]`；把封面压暗提饱和后作为 `BackgroundRender.setAlbum()` 取色素材（避免亮部主色导致背景过亮）；背景完全由 AMLL WebGL 流动渐变渲染，不叠加静态封面模糊层，精度/帧率由 `renderScale`/`fps` 实时下发到 `setRenderScale()`/`setFPS()` |
+| `static/vendor/amll/` | 固定本地的 AMLL core v0.7.2 ESM bundle（`amll-core.bundle.mjs`）、官方 TTML 解析模块 v1.0.1（`amll-ttml.bundle.mjs`）、`style.css`、AGPL-3.0 `LICENSE.txt` 与来源说明 `NOTICE.txt`，运行时不依赖外网 |
 | `static/vendor/fontawesome/` | 从 npmmirror 固定的 Font Awesome 6.7.2 CSS/字体 |
 | `agents/template-author/AGENTS.md` | 后续模板作者 Agent 的固定任务书与验收契约 |
 | `docs/agent-handoff.md` | Agent 交接文档：当前状态、新增模板完整步骤与契约、红线、验证清单、待办 |
@@ -74,7 +78,7 @@ node --check static/js/slides/html.js
 node --check static/js/lyrics.js
 node --check static/js/lyrics-edit.js
 node --check static/js/lyrics-tool.js
-python -m py_compile app.py state.py store.py
+python -m py_compile app.py state.py store.py media_meta.py fonts.py
 ```
 
 - 无包管理器、无构建步骤：ES Modules 静态直出，`/static/*` 带 `Cache-Control: no-cache`。
@@ -93,6 +97,7 @@ python -m py_compile app.py state.py store.py
 - **编辑防抖**：页面名 220ms 合并；槽位提交按 slide id 保存单个计时器，避免每次输入创建新 debounce。编辑器不随每次 state 重建，防止焦点丢失。
 - **编辑脏标记**（`localEdits` / `markLocalEdit` / `hasPendingEdit`）：编辑**已上屏**的页面时，大屏每 500ms 回传的 progress 会让管理台收到全量 state，`syncSlideFromState` 若照单全收就会用旧快照覆盖本地输入；而 `updateSlideSlots` 的 debounce 回调读的是 `slide.slots` **引用**，一旦在窗口内被覆盖，到期就会把旧内容提交上去（输入框显示新值、磁盘和大屏却是旧值）。因此本地编辑时打脏标记，`syncSlideFromState` 在服务端追上本地之前（slots 与 name 都一致即视为追上）不覆盖文本字段，只同步独立的高亮属性；1.5s 保险阀防止永久挡住远程更新。**改这段逻辑前先跑 `.workbuddy/probes/edit_race.py` 与 `dirty_guard.py`**。
 - **滑块**：`bindSlider(root,{onInput,onChange})` 使用 pointer events；拖动只改本地视觉，松手才发 WS，支持方向键。
+- **AMLL 布局**：`#screen-song.amll-mode` 用五列 grid 表达「左间隔 / 封面 / 中间隔 / 歌词 / 右间隔」，三个间隔都由 `--amll-gap: (100% - 封面宽 - 歌词宽) / 3` 得出并恒相等；歌词宽度取控制台 px 值（300–4000，超出屏幕时自动收缩并留 8px 等距），`.amll-lyric-host` 绝对定位 `top:0;bottom:0;height:100%` 占满整屏高度，不改左列三行居中布局。歌词焦外模糊由 AMLL 内置「离当前行距离」模糊实现：`amll-player.js` 的 `createDistanceBlur()` 用 `MutationObserver` 把 AMLL 写入的逐行 `filter: blur()` 按 `blurIntensity / 20` 倍放大（0%→0、70%→3.5×、100%→5×，上限 30px；spring 模式原生上限 5px 偏轻），WeakMap 记录 AMLL 原始 blur 值、滑块变化时调 `reblur()` 重算全部已渲染行，`data-blur-gain` 防自触发二次放大；当前行仍为 0px 清晰，上下行渐次模糊。上下边缘**不做**固定模糊带/遮罩 fading（`#screen-song.amll-mode::before/::after` 保持 `display:none`）。`.amll-bg-host` 只保留深色兜底与 `.amll-bg-canvas`（AMLL `BackgroundRender` 的 WebGL 画布），已移除旧的封面模糊底层与漂移动画。**字号/字重变量不可在 `.amll-lyric-host` 上重复声明默认值**（元素自身声明会盖掉从 `#screen-song` 继承的动态值，导致字号滑块无效）：`--amll-lp-font-size` / `--amll-lp-font-weight` / `--amll-lp-width` / `--amll-lyric-width` 的默认值只写在 `#screen-song.amll-mode`，`amll-player.js` 的 `applyConfigDom()` 同时写到 `lyricHost.style` 与 `rootEl.style`，并在字号变化时调用 `lyricPlayer.onResize()` 刷新 AMLL 缓存的 `baseFontSize`。字重滑块按 25 分档（100–900）。
 - **错误处理**：非关键 `try/catch` 静默；上传/插入错误显示在插入弹窗；移出播放列表走 `uiDialog` 确认。
 - **大屏 diff**：`buildSlide` 全量重建，`patchSlide` 增量更新；program 模板用标题 + 节目列表 key 决定是否重建；其余模板按 slot key 改 `textContent`；高亮只动 `.current/.dim`。
 - **歌词**：全部歌词行常驻一条 `.lyric-track`，每行按最大字号预排版，仅用 `transform: scale()` 换档，避免换行跳动；窗口缩放先无过渡重排再定位。
@@ -131,7 +136,7 @@ python -m py_compile app.py state.py store.py
 
 - **没有测试框架**；验证 = 起服务 + 浏览器实测 + 必要 WS 客户端测试。
 - 最少检查：
-  - `node --check` 上述 JS；`python -m py_compile app.py state.py store.py`。
+  - `node --check` 上述 JS；`python -m py_compile app.py state.py store.py media_meta.py fonts.py`。注意：对带 `import` 的 ESM 文件（如 `admin.js`），`node --check xxx.js` 可能按 CJS 解析漏掉未闭合括号，应改用 `node --input-type=module --check < static/js/admin.js` 或复制为 `.mjs` 再检查。
   - 单击不改变 `playlist.activeId`；双击幻灯片/音乐才激活。
   - 音乐装填后为 `loaded`，按播放才 `playing`；结束不回退当前队列项。
   - 每个插入点都打开同一插入流程；插入后自动选中但不上屏；移除后顺序恢复。
@@ -149,7 +154,8 @@ python -m py_compile app.py state.py store.py
   - `sync_playlist_runtime()` 只改内存、**不广播**；调用方必须自己 `bump()` + `emit()`。它执行后 `state.slide` 已清空，别再用清空后的字段判断「是否上屏」（旧 `api_delete_slide` 就这么漏掉了广播）。
   - 大屏音频的「停止」以快照里的 `song.status` 兜底（`onState` 末尾），新增 reason 不必再逐个补 `audio.pause()`。
   - REST `PUT /api/slides/{sid}` 与 WS `slide.update` 是两条并行写路径；REST 仅上屏时广播。
-  - 歌词有两条写路径：`POST /api/songs/{sid}/lyrics`（上传文件）与 `PUT /api/songs/{sid}/lyrics`（JSON 文本，工作台用）。两者都保留/指定扩展名（`.lrc` / `.yrc`），并在歌词属于当前槽位时 `emit("lyrics")`；`lyrics.js` 按**内容**判断逐行/逐词，扩展名只是文件名。
+  - 歌词有两条写路径：`POST /api/songs/{sid}/lyrics`（上传文件）与 `PUT /api/songs/{sid}/lyrics`（JSON 文本，工作台用）。两者都保留/指定扩展名（`.lrc` / `.yrc` / `.ttml`），并在歌词属于当前槽位时 `emit("lyrics")`；`lyrics.js` 按**内容**判断逐行/逐词/TTML，扩展名只是文件名。
+  - 歌曲上传：`POST /api/songs/probe` 只读音频标签供表单预填，`store.add_song` 落盘后再用 `media_meta.read_audio_metadata()` 兜底。优先级恒为 **用户手填 > 音频标签 > TTML 元数据 > 文件名**；管理台用 `titleTouched` / `artistTouched` / `coverTouched` 守住手动值不被探测结果覆盖。
   - 歌词文件可能是 GBK：`lyrics.js` 的 `decodeLyricText()` 先按 UTF-8 严格解、失败退 GBK；工作台保存时统一写 UTF-8。
   - 自定义 HTML 页在沙盒 iframe 里：页面脚本拿不到 `localStorage` / 父窗口 / 本系统接口，外网资源也不保证可用（现场可能断网），样式请内联。
   - `app.on_event("startup")` 在新版 FastAPI 已弃用。

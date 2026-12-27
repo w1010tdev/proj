@@ -780,10 +780,13 @@ function addInfoBlock(parent, label, value) {
   parent.append(block);
 }
 
-// 歌词文件后缀决定大屏怎么解析：.yrc 逐词、.lrc 逐行
+// 歌词文件后缀决定大屏怎么解析：.yrc 逐词、.ttml 逐词 XML、.lrc 逐行
 function lyricKindLabel(file) {
   if (!file) return "无歌词";
-  return file.toLowerCase().endsWith(".yrc") ? "已关联 YRC（逐词）" : "已关联 LRC（自动识别逐行/逐词）";
+  const ext = file.toLowerCase().split(".").pop();
+  if (ext === "yrc") return "已关联 YRC（逐词）";
+  if (ext === "ttml") return "已关联 TTML（逐词）";
+  return "已关联 LRC（自动识别逐行/逐词）";
 }
 
 function renderSongInspector(box, item, song) {
@@ -1007,6 +1010,284 @@ function buildLyricOffset(song) {
   return wrap;
 }
 
+// ---------- 播放器模式与 AMLL 歌词样式 ----------
+// 滑块只有两档：左=经典播放器，右=AMLL 播放器；样式设置仅影响 AMLL 模式。
+const AMLL_FONTS = [
+  { value: 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
+    label: "系统默认（无衬线）" },
+  { value: '"Microsoft YaHei", "PingFang SC", sans-serif', label: "微软雅黑" },
+  { value: '"SimHei", "Heiti SC", sans-serif', label: "黑体" },
+  { value: '"Songti SC", "SimSun", serif', label: "宋体" },
+  { value: '"Kaiti SC", "KaiTi", serif', label: "楷体" },
+  { value: 'Georgia, "Times New Roman", serif', label: "Georgia 衬线" },
+];
+const DEFAULT_AMLL = {
+  fontFamily: AMLL_FONTS[0].value,
+  fontSize: 48,
+  fontWeight: 600,
+  width: 720,
+  alignPos: 50,
+  infoFontFamily: AMLL_FONTS[0].value,
+  infoFontSize: 40,
+  infoFontWeight: 700,
+  renderScale: 50,
+  fps: 30,
+  blurIntensity: 70,
+};
+let playerConfig = { mode: "classic", amll: { ...DEFAULT_AMLL } };
+let playerControlsReady = false;
+let pendingPlayerPatch = null, playerSendTimer = 0, lastPlayerSend = 0;
+let modeControl = null;
+const amllControls = {};
+let fontCatalog = [], localFonts = [], fontTarget = "lyric";
+let fontOptionsSignature = "";
+
+function queuePlayerConfig(patch, immediate = false) {
+  playerConfig = {
+    mode: patch.mode ?? playerConfig.mode,
+    amll: { ...playerConfig.amll, ...(patch.amll || {}) },
+  };
+  applyPlayerConfig(playerConfig);
+  pendingPlayerPatch = {
+    ...(pendingPlayerPatch || {}),
+    ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
+    amll: { ...(pendingPlayerPatch?.amll || {}), ...(patch.amll || {}) },
+  };
+  const flush = () => {
+    const config = pendingPlayerPatch;
+    pendingPlayerPatch = null;
+    lastPlayerSend = Date.now();
+    ws.send({ type: "player.config", config });
+  };
+  clearTimeout(playerSendTimer);
+  const wait = 60 - (Date.now() - lastPlayerSend);
+  if (immediate || wait <= 0) flush();
+  else playerSendTimer = setTimeout(flush, wait);
+}
+
+// 字体下拉：预设 + 已上传/已从本机安装的字体（统一以 @font-face 下发给大屏）
+function syncFontSelect(id, value) {
+  const select = $(id);
+  if (!select || select.value === value) return;
+  if (![...select.options].some((o) => o.value === value)) {
+    const custom = el("option", null, "自定义字体");
+    custom.value = value;
+    select.append(custom);
+  }
+  select.value = value;
+}
+
+function fillFontOptions() {
+  const sig = JSON.stringify(fontCatalog.map((f) => [f.family, f.label, f.source]));
+  if (sig !== fontOptionsSignature) {
+    fontOptionsSignature = sig;
+    for (const id of ["amll-font", "amll-info-font"]) {
+      const select = $(id);
+      if (!select) continue;
+      select.replaceChildren();
+      for (const f of AMLL_FONTS) {
+        const opt = el("option", null, f.label);
+        opt.value = f.value;
+        select.append(opt);
+      }
+      const group = el("optgroup");
+      group.label = "已上传 / 本机字体";
+      for (const f of fontCatalog) {
+        const opt = el("option", null, `${f.label}（${f.source === "local" ? "本机" : "上传"}）`);
+        opt.value = `"${f.family}", sans-serif`;
+        group.append(opt);
+      }
+      select.append(group);
+    }
+  }
+  syncFontSelect("amll-font", playerConfig.amll.fontFamily);
+  syncFontSelect("amll-info-font", playerConfig.amll.infoFontFamily);
+}
+
+async function refreshFontOptions() {
+  try {
+    const data = await api("/api/fonts");
+    fontCatalog = Array.isArray(data.uploaded) ? data.uploaded : [];
+    localFonts = Array.isArray(data.local) ? data.local : [];
+  } catch {
+    fontCatalog = [];
+  }
+  fillFontOptions();
+  renderLocalFontList();
+}
+
+function renderLocalFontList() {
+  const list = $("amll-local-font-list");
+  if (!list) return;
+  const q = ($("amll-local-font-search")?.value || "").trim().toLowerCase();
+  const hits = localFonts.filter((f) => !q || f.toLowerCase().includes(q));
+  list.replaceChildren();
+  if (!hits.length) {
+    list.append(el("p", "field-note", q ? "没有匹配的字体" : "未探测到本机字体"));
+    return;
+  }
+  for (const family of hits.slice(0, 60)) {
+    const btn = el("button", "local-font-item", family);
+    btn.type = "button";
+    btn.onclick = () => applyLocalFont(family);
+    list.append(btn);
+  }
+  if (hits.length > 60) {
+    list.append(el("p", "field-note", `仅显示前 60 项，输入关键字缩小范围（共 ${hits.length} 项）`));
+  }
+}
+
+function fontTargetKey() {
+  return fontTarget === "info" ? "infoFontFamily" : "fontFamily";
+}
+
+function fontMsg(text, isError = false) {
+  const p = $("amll-font-msg");
+  if (!p) return;
+  p.textContent = text;
+  p.classList.toggle("error", isError);
+}
+
+async function applyLocalFont(family) {
+  try {
+    fontMsg(`正在下发字体「${family}」…`);
+    const font = await api("/api/fonts/local", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ family }),
+    });
+    await refreshFontOptions();
+    queuePlayerConfig({ amll: { [fontTargetKey()]: `"${font.family}", sans-serif` } }, true);
+    fontMsg(`已启用本机字体「${family}」并同步到大屏`);
+  } catch (err) {
+    fontMsg(err.message || "字体下发失败", true);
+  }
+}
+
+async function uploadFontFile(file) {
+  if (!file) return;
+  try {
+    fontMsg(`正在上传字体「${file.name}」…`);
+    const form = new FormData();
+    form.append("file", file);
+    const font = await api("/api/fonts/upload", { method: "POST", body: form });
+    await refreshFontOptions();
+    queuePlayerConfig({ amll: { [fontTargetKey()]: `"${font.family}", sans-serif` } }, true);
+    fontMsg(`已上传并启用「${font.label}」，大屏自动加载`);
+  } catch (err) {
+    fontMsg(err.message || "字体上传失败", true);
+  }
+}
+
+function openLocalFontPicker(target) {
+  fontTarget = target;
+  $("amll-local-font-target").textContent =
+    target === "info" ? "本机字体（应用到左侧歌曲信息）" : "本机字体（应用到歌词）";
+  $("amll-local-font-panel").classList.remove("hidden");
+  $("amll-local-font-search").value = "";
+  fontMsg("");
+  renderLocalFontList();
+  $("amll-local-font-search").focus();
+}
+
+function applyPlayerConfig(cfg) {
+  if (!cfg) return;
+  playerConfig = {
+    mode: cfg.mode === "amll" ? "amll" : "classic",
+    amll: { ...DEFAULT_AMLL, ...(cfg.amll || {}) },
+  };
+  const a = playerConfig.amll;
+  fillFontOptions();
+  if (!playerControlsReady) return;
+  const amll = playerConfig.mode === "amll";
+  const label = amll ? "AMLL 歌词播放器" : "经典播放器";
+  $("player-mode-label").textContent = label;
+  $("player-mode-slider").setAttribute("aria-valuenow", amll ? "1" : "0");
+  $("player-mode-slider").setAttribute("aria-valuetext", label);
+  modeControl.set(amll ? 1 : 0);
+
+  const set = (key, value, pct) => {
+    amllControls[key].set(pct);
+    $(`amll-${key}-value`).textContent = value;
+  };
+  set("font-size", `${a.fontSize} px`, (a.fontSize - 24) / 72);
+  set("font-weight", `${a.fontWeight}`, (a.fontWeight - 100) / 800);
+  set("width", `${a.width} px`, (a.width - 300) / 3700);
+  set("align-pos", `${a.alignPos}%`, a.alignPos / 100);
+  set("info-font-size", `${a.infoFontSize} px`, (a.infoFontSize - 20) / 60);
+  set("info-font-weight", `${a.infoFontWeight}`, (a.infoFontWeight - 100) / 800);
+  set("render-scale", `${a.renderScale}%`, (a.renderScale - 25) / 125);
+  set("fps", `${a.fps} FPS`, (a.fps - 15) / 105);
+  set("blur-intensity", `${a.blurIntensity}%`, a.blurIntensity / 100);
+}
+
+function initPlayerControls() {
+  fillFontOptions();
+  const setMode = (pct) => {
+    const mode = pct >= 0.5 ? "amll" : "classic";
+    if (mode === playerConfig.mode) {
+      modeControl.set(mode === "amll" ? 1 : 0);
+      return;
+    }
+    queuePlayerConfig({ mode }, true);
+  };
+  modeControl = bindSlider($("player-mode-slider"), {
+    onInput: setMode,
+    onChange: setMode,
+  });
+  // 滑块：pct ∈ [0,1] → 配置值
+  const sliderSpecs = [
+    ["font-size", "fontSize", (p) => Math.round((24 + p * 72) / 2) * 2],
+    ["font-weight", "fontWeight", (p) => Math.round((100 + p * 800) / 25) * 25],
+    ["width", "width", (p) => Math.round((300 + p * 3700) / 10) * 10],
+    ["align-pos", "alignPos", (p) => Math.round(p * 100)],
+    ["info-font-size", "infoFontSize", (p) => Math.round(20 + p * 60)],
+    ["info-font-weight", "infoFontWeight", (p) => Math.round((100 + p * 800) / 25) * 25],
+    ["render-scale", "renderScale", (p) => Math.round(25 + p * 125)],
+    ["fps", "fps", (p) => Math.round(15 + p * 105)],
+    ["blur-intensity", "blurIntensity", (p) => Math.round(p * 100)],
+  ];
+  for (const [id, key, convert] of sliderSpecs) {
+    amllControls[id] = bindSlider($(`amll-${id}-slider`), {
+      onInput: (pct) => queuePlayerConfig({ amll: { [key]: convert(pct) } }),
+      onChange: (pct) => queuePlayerConfig({ amll: { [key]: convert(pct) } }),
+    });
+  }
+  $("amll-font").onchange = (e) => queuePlayerConfig(
+    { amll: { fontFamily: e.target.value } }, true,
+  );
+  $("amll-info-font").onchange = (e) => queuePlayerConfig(
+    { amll: { infoFontFamily: e.target.value } }, true,
+  );
+  const uploadInput = $("amll-font-upload-input");
+  for (const [btnId, target] of [["amll-upload-lyric-font", "lyric"],
+                                 ["amll-upload-info-font", "info"]]) {
+    $(btnId).onclick = () => {
+      fontTarget = target;
+      fontMsg("");
+      uploadInput.value = "";
+      uploadInput.click();
+    };
+  }
+  uploadInput.onchange = () => uploadFontFile(uploadInput.files?.[0]);
+  $("amll-local-lyric-font").onclick = () => openLocalFontPicker("lyric");
+  $("amll-local-info-font").onclick = () => openLocalFontPicker("info");
+  $("amll-local-font-close").onclick = () => $("amll-local-font-panel").classList.add("hidden");
+  $("amll-local-font-search").oninput = renderLocalFontList;
+  $("amll-reset").onclick = () => {
+    queuePlayerConfig({ amll: { ...DEFAULT_AMLL } }, true);
+    fontMsg("");
+  };
+  $("btn-player-style").onclick = () => openDrawer("player");
+  $("player-close").onclick = () => closeOverlay($("player-mask"));
+  $("player-mask").addEventListener("click", (event) => {
+    if (event.target === $("player-mask")) closeOverlay($("player-mask"));
+  });
+  playerControlsReady = true;
+  applyPlayerConfig(playerConfig);
+  refreshFontOptions();
+}
+
 // 代码槽位（自定义 HTML 页）：从本地 .html 文件读入，省得手贴一大段
 function buildCodeImport(control, onLoaded) {
   const wrap = el("div", "code-import");
@@ -1037,7 +1318,7 @@ function buildCodeImport(control, onLoaded) {
 function pickLyrics(song) {
   const input = el("input");
   input.type = "file";
-  input.accept = ".lrc,.yrc";
+  input.accept = ".lrc,.yrc,.ttml";
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
@@ -1529,10 +1810,12 @@ function openDrawer(name) {
   closeAllDrawers();
   openOverlay($(`${name}-mask`));
   if (name === "timer") renderTimer();
+  if (name === "player") applyPlayerConfig(playerConfig);
 }
 
 function closeAllDrawers() {
   closeOverlay($("timer-mask"));
+  closeOverlay($("player-mask"));
 }
 
 function resetInsertState(position) {
@@ -1545,6 +1828,11 @@ function resetInsertState(position) {
     slideId: slides[0]?.id || null,
     templateId: templates[0]?.id || null,
     busy: false,
+    titleTouched: false,
+    artistTouched: false,
+    coverTouched: false,
+    detectedCover: null,
+    probeSeq: 0,
   };
 }
 
@@ -1557,6 +1845,11 @@ let insertState = {
   slideId: null,
   templateId: null,
   busy: false,
+  titleTouched: false,
+  artistTouched: false,
+  coverTouched: false,
+  detectedCover: null,
+  probeSeq: 0,
 };
 
 function insertContextText(position) {
@@ -1764,6 +2057,69 @@ function fileField(id, label, accept) {
   return field;
 }
 
+function dataUrlToFile(dataUrl, name) {
+  const [head, b64] = String(dataUrl).split(",");
+  const mime = /data:([^;]+)/.exec(head)?.[1] || "image/jpeg";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: mime });
+}
+
+// 选择音频后预读 ID3 / MP4 / FLAC / Ogg / WAV 标签并自动填表。
+// 每个字段用 touched 标记守住「用户手动改过就不覆盖」。
+async function probeAudioFile(file) {
+  const seq = ++insertState.probeSeq;
+  insertState.detectedCover = null;
+  const titleInput = $("insert-song-title");
+  const artistInput = $("insert-song-artist");
+  const hint = $("insert-meta-hint");
+  const coverRow = $("insert-cover-row");
+  const thumb = $("insert-cover-thumb");
+  const note = $("insert-cover-note");
+  if (titleInput && !insertState.titleTouched) titleInput.value = "";
+  if (artistInput && !insertState.artistTouched) artistInput.value = "";
+  if (coverRow) coverRow.classList.add("hidden");
+  if (hint) hint.textContent = "选择音频后自动读取歌名、歌手和内嵌封面；手动修改后以手动填写为准。";
+  if (!file) return;
+  if (hint) hint.textContent = "正在读取音频标签…";
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const meta = await api("/api/songs/probe", { method: "POST", body: form });
+    if (insertState.probeSeq !== seq) return; // 期间换了音频，丢弃旧结果
+    if (titleInput && !insertState.titleTouched && meta.title) titleInput.value = meta.title;
+    if (artistInput && !insertState.artistTouched && meta.artist) artistInput.value = meta.artist;
+    if (meta.cover && !insertState.coverTouched) {
+      insertState.detectedCover = { dataUrl: meta.cover, ext: meta.coverExt || ".jpg" };
+      if (thumb) thumb.src = meta.cover;
+      if (note) note.textContent = "已从音频读取内嵌封面";
+      if (coverRow) coverRow.classList.remove("hidden");
+    }
+    const found = [meta.title && "歌名", meta.artist && "歌手", meta.cover && "封面"].filter(Boolean);
+    if (hint) hint.textContent = found.length
+      ? `已从音频标签自动填充${found.join("、")}；手动修改后以你的填写为准。`
+      : "音频中未找到歌名、歌手或内嵌封面，可手动填写。";
+  } catch {
+    if (insertState.probeSeq === seq && hint) hint.textContent = "读取音频标签失败，可直接手动填写。";
+  }
+}
+
+function onManualCover(file) {
+  insertState.coverTouched = true;
+  insertState.detectedCover = null;
+  const coverRow = $("insert-cover-row");
+  const thumb = $("insert-cover-thumb");
+  const note = $("insert-cover-note");
+  if (!file) {
+    if (coverRow) coverRow.classList.add("hidden");
+    return;
+  }
+  if (thumb) thumb.src = URL.createObjectURL(file);
+  if (note) note.textContent = "使用手动选择的封面";
+  if (coverRow) coverRow.classList.remove("hidden");
+}
+
 function renderSongUpload(body) {
   const form = el("div", "upload-form");
   const audio = fileField("insert-audio", "音频文件（必填）", ".mp3,.m4a,.aac,.ogg,.wav,.flac");
@@ -1774,16 +2130,38 @@ function renderSongUpload(body) {
   title.append(el("label", "field-label", "标题"));
   const titleInput = el("input", "input");
   titleInput.id = "insert-song-title";
-  titleInput.placeholder = "留空则使用文件名";
+  titleInput.placeholder = "留空则读取音频标签，否则用文件名";
+  titleInput.oninput = () => { insertState.titleTouched = true; };
   title.append(titleInput);
 
   const artist = el("div", "field");
   artist.append(el("label", "field-label", "歌手"));
   const artistInput = el("input", "input");
   artistInput.id = "insert-song-artist";
-  artistInput.placeholder = "可选";
+  artistInput.placeholder = "留空则读取音频标签";
+  artistInput.oninput = () => { insertState.artistTouched = true; };
   artist.append(artistInput);
-  form.append(title, artist, fileField("insert-cover", "封面图片", "image/*"), fileField("insert-lyric", "歌词（LRC 逐行 / YRC 逐词）", ".lrc,.yrc"));
+  const coverField = fileField("insert-cover", "封面图片（留空读内嵌封面）", "image/*");
+  form.append(title, artist, coverField,
+    fileField("insert-lyric", "歌词（LRC / YRC / TTML）", ".lrc,.yrc,.ttml"));
+
+  const coverRow = el("div", "upload-cover-row hidden");
+  coverRow.id = "insert-cover-row";
+  const thumb = el("img", "upload-cover-thumb");
+  thumb.id = "insert-cover-thumb";
+  thumb.alt = "封面预览";
+  const note = el("span", "upload-cover-note");
+  note.id = "insert-cover-note";
+  coverRow.append(thumb, note);
+  form.append(coverRow);
+
+  const hint = el("p", "field-note upload-hint");
+  hint.id = "insert-meta-hint";
+  hint.textContent = "选择音频后自动读取歌名、歌手和内嵌封面；手动修改后以手动填写为准。";
+  form.append(hint);
+
+  audio.querySelector("input").addEventListener("change", () => probeAudioFile($("insert-audio").files?.[0]));
+  coverField.querySelector("input").addEventListener("change", () => onManualCover($("insert-cover").files?.[0]));
   body.append(form);
 }
 
@@ -1816,7 +2194,12 @@ async function uploadSongFromInsert() {
   form.append("file", file);
   const cover = $("insert-cover")?.files?.[0];
   const lyric = $("insert-lyric")?.files?.[0];
-  if (cover) form.append("cover", cover);
+  if (cover) {
+    form.append("cover", cover);
+  } else if (insertState.detectedCover) {
+    form.append("cover", dataUrlToFile(insertState.detectedCover.dataUrl,
+      `cover${insertState.detectedCover.ext}`));
+  }
   if (lyric) form.append("lyric", lyric);
   const title = $("insert-song-title")?.value.trim();
   const artist = $("insert-song-artist")?.value.trim();
@@ -1951,6 +2334,7 @@ function onState(reason, state) {
   // 上屏/待命都会改变预览该不该画高亮，这里无条件走一次（内部按内容去重）
   sendPreview();
   syncTimerState(state.timer);
+  applyPlayerConfig(state.player);
   updateStageStatus();
   updateMusicStage();
   updateProgramHighlightControls();
@@ -1967,7 +2351,7 @@ function isTypingTarget(target) {
 }
 
 function closeTopOverlay() {
-  for (const mask of [$("help-mask"), $("insert-mask"), $("timer-mask")]) {
+  for (const mask of [$("help-mask"), $("insert-mask"), $("timer-mask"), $("player-mask")]) {
     if (overlayOpen(mask)) {
       closeOverlay(mask);
       return true;
@@ -1993,7 +2377,9 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (isTypingTarget(event.target) || overlayOpen($("insert-mask")) || overlayOpen($("help-mask")) || overlayOpen($("ui-mask"))) {
+  if (isTypingTarget(event.target) || overlayOpen($("insert-mask")) || overlayOpen($("help-mask"))
+      || overlayOpen($("ui-mask")) || overlayOpen($("player-mask"))
+      || event.target instanceof HTMLElement && event.target.closest(".slider")) {
     return;
   }
 
@@ -2112,6 +2498,7 @@ const ws = connectWs({
 async function init() {
   try {
     bindPlaylistDrag();
+    initPlayerControls();
     await refreshResources();
     initialSelectionDone = true;
     updateSelectionClasses();

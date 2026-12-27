@@ -83,6 +83,24 @@
                 </div>
               </div>
             </div>
+
+            <div class="player-mode-row">
+              <div class="player-mode-head">
+                <span>大屏播放器</span>
+                <strong id="player-mode-label">经典播放器</strong>
+                <button id="btn-player-style" class="player-style-btn" type="button"
+                        title="AMLL 歌词样式" aria-label="打开 AMLL 歌词样式">
+                  <i class="fa-solid fa-sliders" aria-hidden="true"></i> 歌词样式
+                </button>
+              </div>
+              <div id="player-mode-slider" class="slider slim player-mode-slider" role="slider"
+                   tabindex="0" aria-label="切换播放器" aria-valuemin="0" aria-valuemax="1"
+                   aria-valuenow="0" aria-valuetext="经典播放器">
+                <div class="slider-track"><div class="slider-fill"></div></div>
+                <div class="slider-knob"></div>
+              </div>
+              <div class="player-mode-ends"><span>经典</span><span>AMLL</span></div>
+            </div>
           </div>
         </div>
 
@@ -254,6 +272,194 @@
         <button id="timer-reset" class="btn btn-ghost" type="button">
           <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>
           <span>复位并隐藏</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- AMLL 歌词样式 -->
+<div class="drawer-mask hidden" id="player-mask">
+  <aside class="tool-drawer" role="dialog" aria-modal="true" aria-labelledby="player-title">
+    <header class="drawer-head">
+      <div>
+        <span class="eyebrow">AMLL LYRIC STYLE</span>
+        <h2 id="player-title">歌词样式</h2>
+      </div>
+      <button class="icon-btn subtle" id="player-close" type="button" title="关闭" aria-label="关闭歌词样式">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </header>
+    <div class="drawer-body">
+      <p class="player-style-note">仅对 AMLL 播放器生效。左侧滑块切到 AMLL 后，大屏实时更新，无需重启；上传或选用本机字体会自动下发到大屏。</p>
+
+      <div class="player-style-section">
+        <h3>歌词字体与排版</h3>
+        <div class="player-style-field">
+          <label for="amll-font">歌词字体</label>
+          <select id="amll-font" class="input"></select>
+          <div class="font-actions">
+            <button id="amll-upload-lyric-font" class="font-action" type="button">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> 上传 TTF 字体
+            </button>
+            <button id="amll-local-lyric-font" class="font-action" type="button">
+              <i class="fa-solid fa-font" aria-hidden="true"></i> 搜索本机字体
+            </button>
+          </div>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>歌词字号</span>
+            <strong id="amll-font-size-value">48 px</strong>
+          </div>
+          <div id="amll-font-size-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="歌词字号" aria-valuemin="24" aria-valuemax="96" aria-valuenow="48">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>歌词字重</span>
+            <strong id="amll-font-weight-value">600</strong>
+          </div>
+          <div id="amll-font-weight-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="歌词字重" aria-valuemin="100" aria-valuemax="900" aria-valuenow="600">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+          <p class="field-note">100–900，每档 25。</p>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>歌词宽度</span>
+            <strong id="amll-width-value">720 px</strong>
+          </div>
+          <div id="amll-width-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="歌词宽度" aria-valuemin="300" aria-valuemax="4000" aria-valuenow="720">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>正在播放行高度</span>
+            <strong id="amll-align-pos-value">50%</strong>
+          </div>
+          <div id="amll-align-pos-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="正在播放行高度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+          <p class="field-note">0% 最顶上，100% 最底下。</p>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>歌词模糊强度</span>
+            <strong id="amll-blur-intensity-value">70%</strong>
+          </div>
+          <div id="amll-blur-intensity-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="歌词模糊强度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+          <p class="field-note">按离当前播放行的距离渐次模糊；0% 关闭，100% 最强，当前行始终清晰。</p>
+        </div>
+      </div>
+
+      <div class="player-style-section">
+        <h3>左侧歌曲信息</h3>
+        <div class="player-style-field">
+          <label for="amll-info-font">信息字体</label>
+          <select id="amll-info-font" class="input"></select>
+          <div class="font-actions">
+            <button id="amll-upload-info-font" class="font-action" type="button">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> 上传 TTF 字体
+            </button>
+            <button id="amll-local-info-font" class="font-action" type="button">
+              <i class="fa-solid fa-font" aria-hidden="true"></i> 搜索本机字体
+            </button>
+          </div>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>歌名字号</span>
+            <strong id="amll-info-font-size-value">40 px</strong>
+          </div>
+          <div id="amll-info-font-size-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="歌名字号" aria-valuemin="20" aria-valuemax="80" aria-valuenow="40">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+          <p class="field-note">歌手名按歌名字号的 55% 显示。</p>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>信息字重</span>
+            <strong id="amll-info-font-weight-value">700</strong>
+          </div>
+          <div id="amll-info-font-weight-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="信息字重" aria-valuemin="100" aria-valuemax="900" aria-valuenow="700">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+          <p class="field-note">100–900，每档 25。</p>
+        </div>
+      </div>
+
+      <div class="player-style-section">
+        <h3>流动背景</h3>
+        <p class="field-note">背景由 AMLL 渲染器根据封面实时生成，不叠加静态封面模糊。精度越高越细腻、开销越大；帧率越高越流畅。</p>
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>渲染精度</span>
+            <strong id="amll-render-scale-value">50%</strong>
+          </div>
+          <div id="amll-render-scale-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="渲染精度" aria-valuemin="25" aria-valuemax="150" aria-valuenow="50">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+        </div>
+
+        <div class="player-style-field">
+          <div class="player-style-head">
+            <span>渲染帧率</span>
+            <strong id="amll-fps-value">30 FPS</strong>
+          </div>
+          <div id="amll-fps-slider" class="slider slim" role="slider" tabindex="0"
+               aria-label="渲染帧率" aria-valuemin="15" aria-valuemax="120" aria-valuenow="30">
+            <div class="slider-track"><div class="slider-fill"></div></div>
+            <div class="slider-knob"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="amll-local-font-panel" class="local-font-panel hidden">
+        <div class="local-font-head">
+          <strong id="amll-local-font-target">本机字体（应用到歌词）</strong>
+          <button id="amll-local-font-close" class="icon-btn subtle" type="button"
+                  title="关闭" aria-label="关闭本机字体搜索">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <input id="amll-local-font-search" class="input" type="search" placeholder="搜索已安装字体名称…">
+        <div id="amll-local-font-list" class="local-font-list"></div>
+        <p id="amll-font-msg" class="form-msg"></p>
+      </div>
+      <input id="amll-font-upload-input" type="file" accept=".ttf,.otf,.ttc,.woff,.woff2" class="hidden">
+
+      <div class="drawer-actions">
+        <button id="amll-reset" class="btn btn-ghost" type="button">
+          <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+          <span>恢复默认</span>
         </button>
       </div>
     </div>
